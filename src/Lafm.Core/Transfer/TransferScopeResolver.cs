@@ -1,0 +1,122 @@
+using Lafm.Core.Media;
+using Lafm.Core.Settings;
+
+namespace Lafm.Core.Transfer;
+
+public static class TransferScopeResolver
+{
+    public static IReadOnlyList<string> ResolveFolders(string sourcePath, AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !Directory.Exists(sourcePath))
+            return [];
+
+        var path = Normalize(sourcePath);
+        var moviesPc = Normalize(settings.PcMoviesPath);
+        var seriesPc = Normalize(settings.PcSeriesPath);
+
+        if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
+            return ListChildFolders(path, settings, MediaSelectionKind.MovieFolder);
+
+        if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
+            return ListSeasonFoldersUnder(seriesPc, settings);
+
+        var kind = MediaItemDetector.ClassifyPath(path, settings);
+        if (kind is MediaSelectionKind.MovieFolder or MediaSelectionKind.SeasonFolder)
+            return [path];
+
+        if (!string.IsNullOrEmpty(seriesPc)
+            && path.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase))
+        {
+            var seasons = ListChildFolders(path, settings, MediaSelectionKind.SeasonFolder);
+            if (seasons.Count > 0)
+                return seasons;
+        }
+
+        return [];
+    }
+
+    /// <summary>
+    /// Top-level folders for the copy selection dialog: direct movie folders under Movies,
+    /// direct show folders under Series, or the selected folder when already at that level.
+    /// </summary>
+    public static IReadOnlyList<string> ResolveSelectionCandidates(string sourcePath, AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !Directory.Exists(sourcePath))
+            return [];
+
+        var path = Normalize(sourcePath);
+        var moviesPc = Normalize(settings.PcMoviesPath);
+        var seriesPc = Normalize(settings.PcSeriesPath);
+
+        if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
+            return ListChildFolders(path, settings, MediaSelectionKind.MovieFolder);
+
+        if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
+            return ListChildFolders(path, settings, MediaSelectionKind.ShowFolder);
+
+        var kind = MediaItemDetector.ClassifyPath(path, settings);
+        if (kind is MediaSelectionKind.MovieFolder
+            or MediaSelectionKind.ShowFolder
+            or MediaSelectionKind.SeasonFolder)
+        {
+            return [path];
+        }
+
+        return [];
+    }
+
+    public static string GetJobTypeLabel(string folderPath, AppSettings settings)
+    {
+        var kind = MediaItemDetector.ClassifyPath(folderPath, settings);
+        return kind switch
+        {
+            MediaSelectionKind.SeasonFolder => "season",
+            MediaSelectionKind.ShowFolder => "show",
+            _ => "movie"
+        };
+    }
+
+    private static List<string> ListChildFolders(
+        string parentPath,
+        AppSettings settings,
+        MediaSelectionKind targetKind)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(parentPath))
+        {
+            if (MediaItemDetector.ClassifyPath(dir, settings) == targetKind)
+                result.Add(Normalize(dir));
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<string> ListSeasonFoldersUnder(string seriesRoot, AppSettings settings)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(seriesRoot))
+        {
+            var kind = MediaItemDetector.ClassifyPath(dir, settings);
+            if (kind == MediaSelectionKind.SeasonFolder)
+            {
+                result.Add(Normalize(dir));
+            }
+            else
+            {
+                foreach (var sub in Directory.GetDirectories(dir))
+                {
+                    if (MediaItemDetector.ClassifyPath(sub, settings) == MediaSelectionKind.SeasonFolder)
+                        result.Add(Normalize(sub));
+                }
+            }
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static bool PathsEqual(string a, string b) =>
+        string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
+
+    private static string Normalize(string path) =>
+        Path.GetFullPath(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+}

@@ -1,0 +1,351 @@
+﻿<Window x:Class="Lafm.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Lafm.App.ViewModels"
+        Title="LAFM — Local Media Staging" Height="720" Width="1100"
+        Icon="/Assets/lafm-icon.ico"
+        WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.InputBindings>
+        <KeyBinding Gesture="Ctrl+Enter" Command="{Binding ApplyAndAdvanceCommand}"/>
+        <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}"/>
+    </Window.InputBindings>
+    <Window.DataContext>
+        <vm:MainViewModel/>
+    </Window.DataContext>
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="#F5F5F5" Padding="12"
+                Visibility="{Binding ShowTransferProgress, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <Grid Margin="0,0,0,4">
+                    <TextBlock Text="{Binding TransferOverallLabel}" FontWeight="SemiBold"/>
+                    <Button Content="Stop" Command="{Binding CancelTransferCommand}"
+                            HorizontalAlignment="Right" Padding="12,2"
+                            IsEnabled="{Binding CanCancelTransfer}"/>
+                </Grid>
+                <ProgressBar Height="18" Minimum="0" Maximum="100"
+                             Value="{Binding TransferPercent}"
+                             IsIndeterminate="{Binding IsTransferIndeterminate}"/>
+                <TextBlock Text="{Binding TransferJobPercentLabel}" FontSize="11" Foreground="#555"
+                           Margin="0,6,0,2"
+                           Visibility="{Binding TransferJobPercentLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
+                <ProgressBar Height="14" Minimum="0" Maximum="100"
+                             Value="{Binding TransferJobPercent}"
+                             Margin="0,0,0,4"
+                             Visibility="{Binding TransferJobPercentLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
+                <TextBlock Text="{Binding TransferCurrentItem}" FontWeight="SemiBold" Margin="0,4,0,2"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding TransferCurrentItem, Converter={StaticResource StringNotEmptyToVis}}"/>
+                <TextBlock Text="{Binding TransferMessage}" Margin="0,0,0,2" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding TransferCurrentFile}" Foreground="#444" TextWrapping="Wrap"
+                           Visibility="{Binding TransferCurrentFile, Converter={StaticResource StringNotEmptyToVis}}"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBlock Text="{Binding TransferFilesLabel}" Margin="0,0,16,0"/>
+                    <TextBlock Text="{Binding TransferBytesLabel}" Margin="0,0,16,0"/>
+                    <TextBlock Text="{Binding TransferBatchBytesLabel}" Margin="0,0,16,0"
+                               Visibility="{Binding TransferBatchBytesLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
+                    <TextBlock Text="{Binding TransferSpeedLabel}" FontWeight="SemiBold"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <ToolBar DockPanel.Dock="Top">
+            <Button Content="Settings" Command="{Binding OpenSettingsCommand}" Padding="8,4"/>
+            <Button Content="Refresh" Command="{Binding RefreshFolderTreeCommand}" Padding="8,4"/>
+            <Button Content="Copy to NAS" Command="{Binding CopyToNasCommand}" Padding="8,4"
+                    Visibility="{Binding IsPcLibraryActive, Converter={StaticResource BoolToVis}}"
+                    IsEnabled="{Binding ShowTransferProgress, Converter={StaticResource InverseBool}}"/>
+            <TextBlock Text="{Binding StagedCopySummary}" VerticalAlignment="Center" Margin="8,0,0,0"
+                       Foreground="#555"
+                       Visibility="{Binding ShowStagedCopyUi, Converter={StaticResource BoolToVis}}"/>
+            <Button Content="Clear staged" Command="{Binding ClearStagedCopyCommand}" Padding="8,4"
+                    Visibility="{Binding ShowStagedCopyUi, Converter={StaticResource BoolToVis}}"/>
+            <Button Content="Undo" Command="{Binding UndoCommand}" Padding="8,4"
+                    IsEnabled="{Binding CanUndo}"/>
+            <Separator/>
+            <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+        </ToolBar>
+        <TextBlock DockPanel.Dock="Top" Margin="12,0,12,6" Foreground="#555" FontSize="11"
+                   Text="Ctrl+Enter apply &amp; next · Ctrl+↑/↓ prev/next · Space toggle token · ←/→ token · 1-9 token · B blacklist · F2 edit name"/>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" BorderBrush="#CCC" BorderThickness="0,0,1,0" Padding="8">
+                <TabControl SelectedIndex="{Binding ActiveLibrarySource, Converter={StaticResource LibrarySourceToIndex}, Mode=TwoWay}">
+                    <TabItem Header="PC">
+                        <TreeView x:Name="PcFolderTree" ItemsSource="{Binding PcTreeRoots}"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  SelectedItemChanged="FolderTree_OnSelectedItemChanged"
+                                  KeyDown="FolderTree_OnKeyDown">
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                    <EventSetter Event="Expanded" Handler="TreeItem_Expanded"/>
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                    </TabItem>
+                    <TabItem Header="NAS">
+                        <TreeView x:Name="NasFolderTree" ItemsSource="{Binding NasTreeRoots}"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  SelectedItemChanged="FolderTree_OnSelectedItemChanged"
+                                  KeyDown="FolderTree_OnKeyDown">
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                    <EventSetter Event="Expanded" Handler="TreeItem_Expanded"/>
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                    </TabItem>
+                </TabControl>
+            </Border>
+
+            <Grid Grid.Column="1" Margin="12">
+                <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
+                           Text="Select a movie, series, or season folder in the tree."
+                           Foreground="Gray">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding ShowFolderRenamePanel}" Value="False"/>
+                                        <Condition Binding="{Binding ShowSeasonPanel}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding ShowFolderRenamePanel, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" FontSize="14">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="Suggested name"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShowSeriesPanel}" Value="True">
+                                            <Setter Property="Text" Value="Series folder name"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox x:Name="PreviewNameBox" Text="{Binding PreviewName, UpdateSourceTrigger=PropertyChanged}"
+                                 FontSize="16" Margin="0,4,0,4"
+                                 KeyDown="PreviewNameBox_OnKeyDown"/>
+                        <Button Content="Reset from tokens" Command="{Binding ResetPreviewFromTokensCommand}"
+                                HorizontalAlignment="Left" Padding="6,2" Margin="0,0,0,8"/>
+                        <TextBlock Text="Year is missing — you can still apply." Foreground="DarkOrange"
+                                   Visibility="{Binding MissingYearWarning, Converter={StaticResource BoolToVis}}"
+                                   Margin="0,0,0,8"/>
+                        <TextBlock Text="Year" Margin="0,0,0,4"/>
+                        <TextBox x:Name="YearBox" Text="{Binding YearOverride, UpdateSourceTrigger=PropertyChanged}"
+                                 Width="120" HorizontalAlignment="Left" Margin="0,0,0,12"/>
+                        <StackPanel>
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding ShowFolderRenamePanel}" Value="True"/>
+                                                <Condition Binding="{Binding IsPcLibraryActive}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="NAS destination folder" Margin="0,0,0,4"/>
+                            <TextBlock Text="Parent folder on the NAS used when copying." Foreground="#666" FontSize="11"
+                                       Margin="0,0,0,4"/>
+                            <DockPanel Margin="0,0,0,12">
+                                <Button Content="Browse..." DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4"
+                                        Command="{Binding BrowseNasDestinationCommand}"/>
+                                <ComboBox ItemsSource="{Binding NasDestinations}"
+                                          SelectedItem="{Binding SelectedNasDestination}"
+                                          DisplayMemberPath="DisplayName"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <TextBlock Text="Space / ←→ / 1-9 tokens · Right-click blacklist" Margin="0,0,0,6"/>
+                        <ItemsControl ItemsSource="{Binding MovieTokens}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Text}" Margin="0,0,6,6" Padding="8,4"
+                                            Command="{Binding DataContext.ToggleTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsExcluded}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsYear}" Value="True">
+                                                        <Setter Property="FontWeight" Value="Bold"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsOnBlacklist}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="DarkOrange"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocused}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#0078D4"/>
+                                                        <Setter Property="BorderThickness" Value="2"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Add to blacklist"
+                                                          Command="{Binding DataContext.AddTokenToBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding}"
+                                                          IsEnabled="{Binding IsOnBlacklist, Converter={StaticResource InverseBool}}"/>
+                                                <MenuItem Header="Remove from blacklist"
+                                                          Command="{Binding DataContext.RemoveTokenFromBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding}"
+                                                          IsEnabled="{Binding IsOnBlacklist}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Apply rename (Ctrl+Enter)" Command="{Binding ApplyMovieCommand}" Margin="0,16,0,0"
+                                Padding="12,6" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Grid Visibility="{Binding ShowSeasonPanel, Converter={StaticResource BoolToVis}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Show name" FontWeight="SemiBold"/>
+                    <TextBox Grid.Row="1" Text="{Binding ShowName, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,4,0,8"/>
+                    <TextBlock Grid.Row="2" Text="Season folder name" FontWeight="SemiBold"/>
+                    <TextBox Grid.Row="3" Text="{Binding SeasonFolderName, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,4,0,8"/>
+                    <TextBlock Grid.Row="4" Text="NAS destination folder" FontWeight="SemiBold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPcLibraryActive}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <DockPanel Grid.Row="5" Margin="0,4,0,8">
+                        <DockPanel.Style>
+                            <Style TargetType="DockPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPcLibraryActive}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DockPanel.Style>
+                        <Button Content="Browse..." DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4"
+                                Command="{Binding BrowseNasDestinationCommand}"/>
+                        <ComboBox ItemsSource="{Binding NasDestinations}"
+                                  SelectedItem="{Binding SelectedNasDestination}"
+                                  DisplayMemberPath="DisplayName"/>
+                    </DockPanel>
+                    <DataGrid Grid.Row="6" ItemsSource="{Binding EpisodeRows}" AutoGenerateColumns="False"
+                              CanUserAddRows="False" Margin="0,0,0,8">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Original" Binding="{Binding OriginalFileName}" Width="*" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="Preview" Binding="{Binding PreviewName}" Width="*" IsReadOnly="True"/>
+                            <DataGridTextColumn Header="Episode title" Binding="{Binding EpisodeTitle, UpdateSourceTrigger=PropertyChanged}" Width="160"/>
+                            <DataGridCheckBoxColumn Header="Pin" Binding="{Binding IsPinned}" Width="50"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="7">
+                        <TextBlock Text="Reference tokens (click to exclude · right-click to blacklist)" Margin="0,0,0,6"/>
+                        <ItemsControl ItemsSource="{Binding MovieTokens}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Text}" Margin="0,0,6,6" Padding="6,3"
+                                            Command="{Binding DataContext.ToggleTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsExcluded}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsOnBlacklist}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="DarkOrange"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocused}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#0078D4"/>
+                                                        <Setter Property="BorderThickness" Value="2"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Add to blacklist"
+                                                          Command="{Binding DataContext.AddTokenToBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding}"
+                                                          IsEnabled="{Binding IsOnBlacklist, Converter={StaticResource InverseBool}}"/>
+                                                <MenuItem Header="Remove from blacklist"
+                                                          Command="{Binding DataContext.RemoveTokenFromBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding}"
+                                                          IsEnabled="{Binding IsOnBlacklist}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Apply all (Ctrl+Enter)" Command="{Binding ApplySeasonCommand}"
+                                HorizontalAlignment="Left" Padding="12,6" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</Window>
