@@ -16,16 +16,46 @@ public static partial class TvNamingBuilder
         return $"s{season:D2}e{episode:D2}";
     }
 
+    public static int? TryParseSeasonFromFileName(string fileName)
+    {
+        var match = FilenameTokenizer.EpisodeRegex().Match(Path.GetFileNameWithoutExtension(fileName));
+        return match.Success ? int.Parse(match.Groups[1].Value) : null;
+    }
+
+    public static int? TryInferSeasonNumberFromFileNames(IEnumerable<string?> fileNames)
+    {
+        int? season = null;
+        foreach (var fileName in fileNames)
+        {
+            if (string.IsNullOrEmpty(fileName))
+                continue;
+
+            var parsed = TryParseSeasonFromFileName(fileName);
+            if (parsed is null)
+                continue;
+
+            if (season is null)
+                season = parsed;
+            else if (season != parsed)
+                return season;
+        }
+
+        return season;
+    }
+
     public static string BuildEpisodeFileName(
         string showName,
         string episodeCode,
         string extension,
-        string? episodeTitle = null)
+        string? episodeTitle = null,
+        NamingProfile? profile = null)
     {
+        profile ??= NamingProfile.Default;
         showName = PathSanitizer.SanitizeFileName(showName.Trim());
-        var baseName = string.IsNullOrWhiteSpace(episodeTitle)
-            ? $"{showName} - {episodeCode}"
-            : $"{showName} - {episodeCode} - {PathSanitizer.SanitizeFileName(episodeTitle.Trim())}";
+        var baseName = profile.FormatEpisode(
+            showName,
+            episodeCode,
+            string.IsNullOrWhiteSpace(episodeTitle) ? null : PathSanitizer.SanitizeFileName(episodeTitle.Trim()));
 
         return PathSanitizer.SanitizeFileName(baseName) + extension;
     }
@@ -71,23 +101,30 @@ public static partial class TvNamingBuilder
         return null;
     }
 
-    public static string BuildSeasonFolderName(string showName, int seasonNumber)
+    public static string BuildSeasonFolderName(string showName, int seasonNumber, NamingProfile? profile = null)
     {
+        profile ??= NamingProfile.Default;
         showName = PathSanitizer.SanitizeFileName(showName.Trim());
-        return $"{showName} - Season {seasonNumber:D2}";
+        return profile.FormatSeason(showName, seasonNumber);
     }
 
-    public static string SuggestSeasonFolderName(string folderName, string showName)
+    public static string SuggestSeasonFolderName(
+        string folderName,
+        string showName,
+        NamingProfile? profile = null,
+        IEnumerable<string?>? episodeFileNames = null)
     {
-        var seasonNumber = TryParseSeasonNumber(folderName) ?? 1;
-        return BuildSeasonFolderName(showName, seasonNumber);
+        var seasonNumber = TryParseSeasonNumber(folderName)
+            ?? TryInferSeasonNumberFromFileNames(episodeFileNames ?? [])
+            ?? 1;
+        return BuildSeasonFolderName(showName, seasonNumber, profile);
     }
 
-    public static string NormalizeSeasonFolderName(string folderName, string showName)
+    public static string NormalizeSeasonFolderName(string folderName, string showName, NamingProfile? profile = null)
     {
         var seasonNumber = TryParseSeasonNumber(folderName);
         if (seasonNumber is not null)
-            return BuildSeasonFolderName(showName, seasonNumber.Value);
+            return BuildSeasonFolderName(showName, seasonNumber.Value, profile);
 
         return PathSanitizer.SanitizeFileName(folderName.Trim());
     }
@@ -107,7 +144,7 @@ public static partial class TvNamingBuilder
             var idx = fileNameWithoutExtension.IndexOf(episodeMatch.Value, StringComparison.OrdinalIgnoreCase);
             if (idx > 0)
             {
-                var prefix = fileNameWithoutExtension[..idx].TrimEnd('.', ' ', '-');
+                var prefix = fileNameWithoutExtension[..idx].TrimEnd('.', ' ', '-', '_');
                 var prefixTokens = FilenameTokenizer.Tokenize(prefix);
                 var name = FilenameTokenizer.GetTitleFromTokens(prefixTokens);
                 if (!string.IsNullOrWhiteSpace(name))
@@ -118,110 +155,99 @@ public static partial class TvNamingBuilder
         return InferShowNameFromTokens(tokens);
     }
 
-    public static string? TryInferEpisodeTitle(string fileName)
+    public static string? TryInferShowNameFromParentFolder(string seasonFolderPath)
+    {
+        var parentName = Directory.GetParent(seasonFolderPath)?.Name;
+        if (string.IsNullOrWhiteSpace(parentName))
+            return null;
+
+        if (TryParseSeasonNumber(parentName) is not null)
+            return null;
+
+        var showName = MovieNamingBuilder.StripYearSuffixes(parentName.Trim());
+        if (string.IsNullOrWhiteSpace(showName))
+            return null;
+
+        if (!showName.Contains(' ') && SmartExcludeRules.ShouldAutoExclude(showName))
+            return null;
+
+        return PathSanitizer.SanitizeFileName(showName);
+    }
+
+    public static string? TryInferEpisodeTitle(string fileName, IEnumerable<string>? excludedTerms = null)
     {
         var stem = Path.GetFileNameWithoutExtension(fileName);
-        var episodeMatch = FilenameTokenizer.EpisodeRegex().Match(stem);
-        if (!episodeMatch.Success)
+        var tokens = FilenameTokenizer.Tokenize(stem);
+        var episodeIndex = tokens.FindIndex(t => t.Kind == TokenKind.Episode);
+        if (episodeIndex < 0)
             return null;
 
-        var remainder = stem[(episodeMatch.Index + episodeMatch.Length)..];
-        remainder = remainder.TrimStart(' ', '-', '.', '_');
-        if (string.IsNullOrWhiteSpace(remainder))
-            return null;
-
-        remainder = StripTrailingReleaseBlocks(remainder).Trim();
-        if (string.IsNullOrWhiteSpace(remainder))
-            return null;
+        var excluded = excludedTerms?
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var titleParts = new List<string>();
-        foreach (var part in SplitTitleParts(remainder))
+        for (var i = episodeIndex + 1; i < tokens.Count; i++)
         {
-            if (FilenameTokenizer.EpisodeRegex().IsMatch(part))
+            var token = tokens[i];
+            if (token.Kind == TokenKind.Episode)
                 continue;
 
-            if (SmartExcludeRules.ShouldAutoExclude(part))
+            if (excluded?.Contains(token.Text) == true)
+                continue;
+
+            if (SmartExcludeRules.ShouldAutoExclude(token.Text))
                 break;
 
-            titleParts.Add(part);
+            if (token.Kind == TokenKind.Title)
+                titleParts.Add(token.Text);
         }
 
-        if (titleParts.Count == 0)
+        if (titleParts.Count > 0)
+        {
+            var tokenTitle = string.Join(" ", titleParts);
+            var dashTitle = TryInferEpisodeTitleFromDashSuffix(stem, excluded);
+            if (dashTitle is not null && dashTitle.Length > tokenTitle.Length)
+                return dashTitle;
+
+            return string.IsNullOrWhiteSpace(tokenTitle) ? null : tokenTitle;
+        }
+
+        return TryInferEpisodeTitleFromDashSuffix(stem, excluded);
+    }
+
+    private static string? TryInferEpisodeTitleFromDashSuffix(string stem, HashSet<string>? excluded)
+    {
+        var match = FilenameTokenizer.EpisodeRegex().Match(stem);
+        if (!match.Success)
             return null;
 
-        var title = string.Join(" ", titleParts);
+        var afterCode = stem[(match.Index + match.Length)..].TrimStart();
+        if (!afterCode.StartsWith('-'))
+            return null;
+
+        var title = afterCode.TrimStart('-').Trim();
+        if (string.IsNullOrWhiteSpace(title))
+            return null;
+
+        var parenIdx = title.IndexOf('(');
+        if (parenIdx > 0)
+            title = title[..parenIdx].Trim();
+
+        if (excluded is not null)
+        {
+            var filtered = title
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(word => !excluded.Contains(word))
+                .ToList();
+            if (filtered.Count == 0)
+                return null;
+
+            title = string.Join(" ", filtered);
+        }
+
         return string.IsNullOrWhiteSpace(title) ? null : title;
     }
-
-    private static string StripTrailingReleaseBlocks(string text)
-    {
-        while (true)
-        {
-            var changed = false;
-
-            var paren = TrailingParenBlockRegex().Match(text);
-            if (paren.Success && LooksLikeReleaseInfo(paren.Groups[1].Value))
-            {
-                text = text[..paren.Index].TrimEnd();
-                changed = true;
-            }
-
-            var bracket = TrailingBracketBlockRegex().Match(text);
-            if (bracket.Success && LooksLikeReleaseInfo(bracket.Groups[1].Value))
-            {
-                text = text[..bracket.Index].TrimEnd();
-                changed = true;
-            }
-
-            if (!changed)
-                break;
-        }
-
-        return text;
-    }
-
-    private static bool LooksLikeReleaseInfo(string content)
-    {
-        var pieces = content.Split([' ', '.', '-'], StringSplitOptions.RemoveEmptyEntries);
-        return pieces.Any(p => SmartExcludeRules.ShouldAutoExclude(p));
-    }
-
-    private static IEnumerable<string> SplitTitleParts(string remainder)
-    {
-        if (remainder.Contains(" - ", StringComparison.Ordinal))
-        {
-            var segment = remainder.Split(" - ", 2, StringSplitOptions.None)[0].Trim();
-            if (segment.Contains('.'))
-            {
-                foreach (var part in segment.Split('.'))
-                {
-                    var trimmed = part.Trim();
-                    if (!string.IsNullOrWhiteSpace(trimmed))
-                        yield return trimmed;
-                }
-
-                yield break;
-            }
-
-            if (!string.IsNullOrWhiteSpace(segment))
-                yield return segment;
-
-            yield break;
-        }
-
-        foreach (var part in remainder.Split('.'))
-        {
-            var trimmed = part.Trim();
-            if (!string.IsNullOrWhiteSpace(trimmed))
-                yield return trimmed;
-        }
-    }
-
-    [GeneratedRegex(@"\s*\(([^)]*)\)\s*$", RegexOptions.IgnoreCase)]
-    private static partial Regex TrailingParenBlockRegex();
-
-    [GeneratedRegex(@"\s*\[([^\]]*)\]\s*$", RegexOptions.IgnoreCase)]
-    private static partial Regex TrailingBracketBlockRegex();
 
     [GeneratedRegex(@"^Season\s*(\d{1,2})$", RegexOptions.IgnoreCase)]
     private static partial Regex SeasonFolderRegex();

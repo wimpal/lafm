@@ -12,12 +12,30 @@
             <Button Content="Copy" IsDefault="True" Click="OkClick" Padding="12,4" Margin="0,0,8,0"/>
             <Button Content="Cancel" IsCancel="True" Padding="12,4"/>
         </StackPanel>
-        <TextBlock x:Name="PromptText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock x:Name="PromptText" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <DockPanel>
+                <ComboBox x:Name="FilterBox" DockPanel.Dock="Right" Width="150">
+                    <ComboBoxItem Content="All" IsSelected="True"/>
+                    <ComboBoxItem Content="Missing on NAS"/>
+                    <ComboBoxItem Content="Different on NAS"/>
+                    <ComboBoxItem Content="Already complete"/>
+                    <ComboBoxItem Content="Selected only"/>
+                </ComboBox>
+                <TextBox x:Name="SearchBox" Margin="0,0,8,0" ToolTip="Search folders"/>
+            </DockPanel>
+        </StackPanel>
         <ListView x:Name="ItemsList" SelectionMode="Single">
             <ListView.ItemTemplate>
                 <DataTemplate>
-                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                              Margin="2,4"/>
+                    <Grid Margin="2,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="120"/>
+                        </Grid.ColumnDefinitions>
+                        <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#555"/>
+                    </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

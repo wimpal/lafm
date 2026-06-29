@@ -138,9 +138,9 @@ public static partial class FilenameTokenizer
             }
 
             var chunk = input[start..i];
-            if (chunk.Contains('-'))
+            if (chunk.Contains('-') || chunk.Contains('_'))
             {
-                foreach (var piece in chunk.Split('-', StringSplitOptions.RemoveEmptyEntries))
+                foreach (var piece in chunk.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries))
                     results.Add(piece);
             }
             else
@@ -158,7 +158,25 @@ public static partial class FilenameTokenizer
         if (!char.IsDigit(input[dotIndex - 1]) || !char.IsDigit(input[dotIndex + 1]))
             return false;
 
+        if (TryReadYearAfterDot(input, dotIndex + 1, out _))
+            return false;
+
         return dotIndex < 2 || !char.IsDigit(input[dotIndex - 2]);
+    }
+
+    private static bool TryReadYearAfterDot(string input, int start, out int year)
+    {
+        year = 0;
+        if (start + 4 > input.Length)
+            return false;
+
+        if (!int.TryParse(input.AsSpan(start, 4), out year))
+            return false;
+
+        if (year is < 1900 or > 2099)
+            return false;
+
+        return start + 4 >= input.Length || !char.IsDigit(input[start + 4]);
     }
 
     public static string GetTitleFromTokens(IEnumerable<Token> tokens) =>
@@ -178,6 +196,6 @@ public static partial class FilenameTokenizer
         return null;
     }
 
-    [GeneratedRegex(@"\b[sS]?(\d{1,2})[eE](\d{1,2})\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![A-Za-z])[sS]?(\d{1,2})[eExX](\d{1,2})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     public static partial Regex EpisodeRegex();
 }

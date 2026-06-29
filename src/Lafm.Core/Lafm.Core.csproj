@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lafm.Core.Tests" />
+  </ItemGroup>
+
 </Project>

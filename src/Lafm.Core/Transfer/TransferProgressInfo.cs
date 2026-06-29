@@ -4,6 +4,7 @@ public enum TransferPhase
 {
     Preparing,
     Copying,
+    Finalizing,
     Verifying,
     CleaningUp,
     Complete,
@@ -44,11 +45,28 @@ public sealed class TransferProgressInfo
         }
     }
 
+    public string PhaseStatusLabel => Phase switch
+    {
+        TransferPhase.Preparing => "Preparing",
+        TransferPhase.Copying => "Copying",
+        TransferPhase.Finalizing => "Finalizing on NAS",
+        TransferPhase.Verifying => "Verifying",
+        TransferPhase.CleaningUp => "Cleaning up",
+        TransferPhase.Complete => "Complete",
+        TransferPhase.Failed => "Failed",
+        TransferPhase.Cancelled => "Cancelled",
+        _ => string.Empty
+    };
+
     public string OverallPercentLabel =>
-        JobCount > 1 ? $"Overall {OverallPercent:0}%" : $"{OverallPercent:0}%";
+        BatchBytesTotal > 0 || JobCount > 1
+            ? $"Overall {OverallPercent:0}% — {PhaseStatusLabel}"
+            : $"{OverallPercent:0}% — {PhaseStatusLabel}";
 
     public string JobPercentLabel =>
-        JobCount > 1 ? $"This {JobTypeLabel.ToLowerInvariant()}: {JobPercent:0}%" : string.Empty;
+        JobCount > 1
+            ? $"Folder {JobIndex} of {JobCount} ({JobTypeLabel.ToLowerInvariant()}): {JobPercent:0}% — {PhaseStatusLabel}"
+            : string.Empty;
 
     public string FilesLabel =>
         FilesTotal > 0 ? $"{FilesCompleted} / {FilesTotal} files" : string.Empty;
@@ -57,13 +75,13 @@ public sealed class TransferProgressInfo
         BytesTotal > 0 ? $"{FormatBytes(BytesCompleted)} / {FormatBytes(BytesTotal)}" : string.Empty;
 
     public string BatchBytesLabel =>
-        BatchBytesTotal > 0 && JobCount > 1
-            ? $"All: {FormatBytes(BatchBytesCompleted)} / {FormatBytes(BatchBytesTotal)}"
+        BatchBytesTotal > 0
+            ? $"All folders: {FormatBytes(BatchBytesCompleted)} / {FormatBytes(BatchBytesTotal)}"
             : string.Empty;
 
     public string SpeedLabel => TransferSpeedTracker.FormatMegabytesPerSecond(
         BytesPerSecond,
-        Phase is TransferPhase.Copying);
+        Phase is TransferPhase.Copying or TransferPhase.Finalizing);
 
     public static string FormatBytes(long bytes)
     {

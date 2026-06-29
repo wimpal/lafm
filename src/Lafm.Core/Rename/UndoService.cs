@@ -2,33 +2,42 @@ namespace Lafm.Core.Rename;
 
 public sealed class UndoService
 {
-    private RenameBatch? _lastBatch;
+    private readonly Stack<RenameBatch> _batches = new();
 
-    public bool CanUndo => _lastBatch is { Pairs.Count: > 0 };
+    public bool CanUndo => _batches.Count > 0;
 
-    public void Record(RenameBatch batch) => _lastBatch = batch;
+    public IReadOnlyList<RenameBatch> History => _batches.ToList();
 
-    public void Clear() => _lastBatch = null;
+    public void Record(RenameBatch batch)
+    {
+        if (batch.Pairs.Count > 0)
+            _batches.Push(batch);
+    }
+
+    public void LoadHistory(IEnumerable<RenameBatch> batches)
+    {
+        _batches.Clear();
+        foreach (var batch in batches.Reverse().Where(b => b.Pairs.Count > 0))
+            _batches.Push(batch);
+    }
+
+    public void Clear() => _batches.Clear();
 
     public RenameResult Undo()
     {
-        if (_lastBatch is null || _lastBatch.Pairs.Count == 0)
+        if (_batches.Count == 0)
             return new RenameResult { Success = false, ErrorMessage = "Nothing to undo." };
 
         try
         {
-            foreach (var pair in _lastBatch.Pairs.AsEnumerable().Reverse())
+            var batch = _batches.Peek();
+            foreach (var pair in batch.Pairs.AsEnumerable().Reverse())
             {
-                if (!PathsEqual(pair.OldFullPath, pair.NewFullPath))
-                {
-                    if (File.Exists(pair.NewFullPath))
-                        File.Move(pair.NewFullPath, pair.OldFullPath);
-                    else if (Directory.Exists(pair.NewFullPath))
-                        Directory.Move(pair.NewFullPath, pair.OldFullPath);
-                }
+                if (RenamePathOperations.NeedsRename(pair.OldFullPath, pair.NewFullPath))
+                    RenamePathOperations.Move(pair.NewFullPath, pair.OldFullPath);
             }
 
-            _lastBatch = null;
+            _batches.Pop();
             return new RenameResult { Success = true };
         }
         catch (Exception ex)
@@ -36,7 +45,4 @@ public sealed class UndoService
             return new RenameResult { Success = false, ErrorMessage = ex.Message };
         }
     }
-
-    private static bool PathsEqual(string a, string b) =>
-        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 }

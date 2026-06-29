@@ -1,20 +1,54 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 using Lafm.App.ViewModels;
+using Lafm.Core.Transfer;
 
 namespace Lafm.App;
 
 public partial class CopyToNasDialog : Window
 {
     private readonly List<CopySelectionItem> _items;
+    private readonly ICollectionView _view;
 
     public IReadOnlyList<string> SelectedFolders { get; private set; } = [];
 
     public CopyToNasDialog(IReadOnlyList<CopySelectionItem> items, string prompt)
     {
-        InitializeComponent();
         _items = items.ToList();
+        InitializeComponent();
         PromptText.Text = prompt;
         ItemsList.ItemsSource = _items;
+        _view = CollectionViewSource.GetDefaultView(ItemsList.ItemsSource);
+        _view.Filter = FilterItem;
+        FilterBox.SelectionChanged += FilterChanged;
+        SearchBox.TextChanged += SearchChanged;
+    }
+
+    private void SearchChanged(object sender, TextChangedEventArgs e) => _view.Refresh();
+
+    private void FilterChanged(object sender, SelectionChangedEventArgs e) => _view.Refresh();
+
+    private bool FilterItem(object obj)
+    {
+        if (obj is not CopySelectionItem item)
+            return false;
+
+        var search = SearchBox.Text.Trim();
+        if (search.Length > 0
+            && !item.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var filter = (FilterBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "All";
+        return filter switch
+        {
+            "Missing on NAS" => item.NasStatus == NasComparisonStatus.Missing,
+            "Different on NAS" => item.NasStatus is NasComparisonStatus.Different or NasComparisonStatus.ExtraFiles,
+            "Already complete" => item.NasStatus == NasComparisonStatus.Complete,
+            "Selected only" => item.IsSelected,
+            _ => true
+        };
     }
 
     private void SelectAllClick(object sender, RoutedEventArgs e)

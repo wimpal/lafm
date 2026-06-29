@@ -2,10 +2,11 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Lafm.App.ViewModels"
-        Title="LAFM — Local Media Staging" Height="720" Width="1100"
+        Title="LAFM — Local Media Staging" Height="900" Width="1400"
         Icon="/Assets/lafm-icon.ico"
         WindowStartupLocation="CenterScreen"
-        PreviewKeyDown="Window_PreviewKeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown"
+        Closing="MainWindow_OnClosing">
     <Window.InputBindings>
         <KeyBinding Gesture="Ctrl+Enter" Command="{Binding ApplyAndAdvanceCommand}"/>
         <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoCommand}"/>
@@ -14,18 +15,25 @@
         <vm:MainViewModel/>
     </Window.DataContext>
     <DockPanel>
-        <Border DockPanel.Dock="Bottom" Background="#F5F5F5" Padding="12"
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource LafmPanelBrush}" Padding="12"
                 Visibility="{Binding ShowTransferProgress, Converter={StaticResource BoolToVis}}">
             <StackPanel>
                 <Grid Margin="0,0,0,4">
                     <TextBlock Text="{Binding TransferOverallLabel}" FontWeight="SemiBold"/>
-                    <Button Content="Stop" Command="{Binding CancelTransferCommand}"
-                            HorizontalAlignment="Right" Padding="12,2"
-                            IsEnabled="{Binding CanCancelTransfer}"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Pause" Command="{Binding PauseTransferQueueCommand}" Padding="12,2" Margin="0,0,8,0"/>
+                        <Button Content="Resume" Command="{Binding ResumeTransferQueueCommand}" Padding="12,2" Margin="0,0,8,0"/>
+                        <Button Content="Stop" Command="{Binding CancelTransferCommand}"
+                                Padding="12,2"
+                                IsEnabled="{Binding CanCancelTransfer}"/>
+                    </StackPanel>
                 </Grid>
                 <ProgressBar Height="18" Minimum="0" Maximum="100"
                              Value="{Binding TransferPercent}"
                              IsIndeterminate="{Binding IsTransferIndeterminate}"/>
+                <TextBlock Text="{Binding TransferBatchBytesLabel}" FontSize="11" Foreground="#555"
+                           Margin="0,4,0,2"
+                           Visibility="{Binding TransferBatchBytesLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
                 <TextBlock Text="{Binding TransferJobPercentLabel}" FontSize="11" Foreground="#555"
                            Margin="0,6,0,2"
                            Visibility="{Binding TransferJobPercentLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
@@ -42,39 +50,79 @@
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                     <TextBlock Text="{Binding TransferFilesLabel}" Margin="0,0,16,0"/>
                     <TextBlock Text="{Binding TransferBytesLabel}" Margin="0,0,16,0"/>
-                    <TextBlock Text="{Binding TransferBatchBytesLabel}" Margin="0,0,16,0"
-                               Visibility="{Binding TransferBatchBytesLabel, Converter={StaticResource StringNotEmptyToVis}}"/>
                     <TextBlock Text="{Binding TransferSpeedLabel}" FontWeight="SemiBold"/>
                 </StackPanel>
             </StackPanel>
         </Border>
 
         <ToolBar DockPanel.Dock="Top">
-            <Button Content="Settings" Command="{Binding OpenSettingsCommand}" Padding="8,4"/>
-            <Button Content="Refresh" Command="{Binding RefreshFolderTreeCommand}" Padding="8,4"/>
-            <Button Content="Copy to NAS" Command="{Binding CopyToNasCommand}" Padding="8,4"
+            <TextBlock Style="{StaticResource LafmGroupLabel}" Text="General"/>
+            <Button Content="Settings" Command="{Binding OpenSettingsCommand}" Style="{StaticResource LafmToolbarButton}"/>
+            <Button Content="Refresh" Command="{Binding RefreshFolderTreeCommand}" Style="{StaticResource LafmToolbarButton}"/>
+            <Separator/>
+            <TextBlock Style="{StaticResource LafmGroupLabel}" Text="Rename"/>
+            <Button Content="Add rename queue" Command="{Binding AddSelectedToRenameQueueCommand}" Style="{StaticResource LafmToolbarButton}"/>
+            <Button Content="Rename queue" Command="{Binding ShowRenameQueueCommand}" Style="{StaticResource LafmToolbarButton}"/>
+            <Button Content="Apply queue" Command="{Binding ApplyRenameQueueCommand}" Style="{StaticResource LafmToolbarButton}"/>
+            <Button Content="Undo" Command="{Binding UndoCommand}" Style="{StaticResource LafmToolbarButton}"
+                    IsEnabled="{Binding CanUndo}"/>
+            <TextBlock Text="{Binding RenameQueueSummary}" VerticalAlignment="Center" Margin="8,0,0,0"
+                       Foreground="{StaticResource LafmMutedBrush}"
+                       Visibility="{Binding RenameQueueSummary, Converter={StaticResource StringNotEmptyToVis}}"/>
+            <Separator/>
+            <TextBlock Style="{StaticResource LafmGroupLabel}" Text="NAS"/>
+            <Button Content="Copy to NAS" Command="{Binding CopyToNasCommand}" Style="{StaticResource LafmToolbarButton}"
                     Visibility="{Binding IsPcLibraryActive, Converter={StaticResource BoolToVis}}"
                     IsEnabled="{Binding ShowTransferProgress, Converter={StaticResource InverseBool}}"/>
+            <Button Content="Verify NAS" Command="{Binding VerifySelectedOnNasCommand}" Style="{StaticResource LafmToolbarButton}"
+                    Visibility="{Binding IsPcLibraryActive, Converter={StaticResource BoolToVis}}"/>
+            <Button Content="Copy later" Command="{Binding ScheduleCopyTonightCommand}" Style="{StaticResource LafmToolbarButton}"
+                    Visibility="{Binding IsPcLibraryActive, Converter={StaticResource BoolToVis}}"/>
+            <Button Content="History" Command="{Binding ShowCopyHistoryCommand}" Style="{StaticResource LafmToolbarButton}"/>
             <TextBlock Text="{Binding StagedCopySummary}" VerticalAlignment="Center" Margin="8,0,0,0"
-                       Foreground="#555"
+                       Foreground="{StaticResource LafmMutedBrush}"
                        Visibility="{Binding ShowStagedCopyUi, Converter={StaticResource BoolToVis}}"/>
-            <Button Content="Clear staged" Command="{Binding ClearStagedCopyCommand}" Padding="8,4"
+            <Button Content="Clear staged" Command="{Binding ClearStagedCopyCommand}" Style="{StaticResource LafmToolbarButton}"
                     Visibility="{Binding ShowStagedCopyUi, Converter={StaticResource BoolToVis}}"/>
-            <Button Content="Undo" Command="{Binding UndoCommand}" Padding="8,4"
-                    IsEnabled="{Binding CanUndo}"/>
             <Separator/>
             <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <TextBlock Text="{Binding ScheduledCopySummary}" VerticalAlignment="Center" Margin="8,0,0,0"
+                       Foreground="{StaticResource LafmMutedBrush}"
+                       Visibility="{Binding ScheduledCopySummary, Converter={StaticResource StringNotEmptyToVis}}"/>
         </ToolBar>
-        <TextBlock DockPanel.Dock="Top" Margin="12,0,12,6" Foreground="#555" FontSize="11"
-                   Text="Ctrl+Enter apply &amp; next · Ctrl+↑/↓ prev/next · Space toggle token · ←/→ token · 1-9 token · B blacklist · F2 edit name"/>
+        <Expander DockPanel.Dock="Top" Header="Keyboard shortcuts" Margin="12,0,12,6" IsExpanded="False">
+            <TextBlock Foreground="{StaticResource LafmMutedBrush}" FontSize="11" TextWrapping="Wrap"
+                       Text="Ctrl+Enter apply &amp; next · ↑/↓ prev/next folder · Space toggle token · ←/→ token · 1-9 token · B blacklist · F2 edit name · Ctrl+Z undo"/>
+        </Expander>
 
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="280"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="380" MinWidth="240"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*" MinWidth="320"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" BorderBrush="#CCC" BorderThickness="0,0,1,0" Padding="8">
+            <Border Grid.Column="0" Padding="8">
+                <DockPanel>
+                <DockPanel.Resources>
+                    <ContextMenu x:Key="FolderTreeContextMenu" Opened="FolderTreeContextMenu_Opened">
+                        <MenuItem Header="New folder"
+                                  Command="{Binding DataContext.CreateChildFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <MenuItem Header="Rename"
+                                  Command="{Binding DataContext.RenameTreeFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <MenuItem Header="Delete"
+                                  Command="{Binding DataContext.DeleteTreeFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <Separator/>
+                        <MenuItem Header="Move to own folder"
+                                  Command="{Binding DataContext.MoveLooseMovieToOwnFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                    </ContextMenu>
+                </DockPanel.Resources>
+                <TextBox DockPanel.Dock="Top" Text="{Binding TreeSearchText, UpdateSourceTrigger=PropertyChanged}"
+                         Margin="0,0,0,6" ToolTip="Search folders"/>
                 <TabControl SelectedIndex="{Binding ActiveLibrarySource, Converter={StaticResource LibrarySourceToIndex}, Mode=TwoWay}">
                     <TabItem Header="PC">
                         <TreeView x:Name="PcFolderTree" ItemsSource="{Binding PcTreeRoots}"
@@ -84,12 +132,28 @@
                             <TreeView.ItemContainerStyle>
                                 <Style TargetType="TreeViewItem">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                    <Setter Property="ContextMenu" Value="{StaticResource FolderTreeContextMenu}"/>
                                     <EventSetter Event="Expanded" Handler="TreeItem_Expanded"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
                                 </Style>
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal" ToolTip="{Binding StatusToolTip}">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="&#x26A0;" Foreground="DarkOrange" FontSize="11"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   ToolTip="{Binding QualityWarningToolTip}"
+                                                   Visibility="{Binding HasQualityWarning, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding BadgeText}" Foreground="#0078D4" FontSize="10"
+                                                   Margin="6,0,0,0"
+                                                   Visibility="{Binding BadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
+                                    </StackPanel>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
@@ -102,20 +166,50 @@
                             <TreeView.ItemContainerStyle>
                                 <Style TargetType="TreeViewItem">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                                    <Setter Property="ContextMenu" Value="{StaticResource FolderTreeContextMenu}"/>
                                     <EventSetter Event="Expanded" Handler="TreeItem_Expanded"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.HighlightTextBrushKey}}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
                                 </Style>
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal" ToolTip="{Binding StatusToolTip}">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="&#x26A0;" Foreground="DarkOrange" FontSize="11"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   ToolTip="{Binding QualityWarningToolTip}"
+                                                   Visibility="{Binding HasQualityWarning, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding BadgeText}" Foreground="#0078D4" FontSize="10"
+                                                   Margin="6,0,0,0"
+                                                   Visibility="{Binding BadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
+                                    </StackPanel>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
                     </TabItem>
                 </TabControl>
+                </DockPanel>
             </Border>
 
-            <Grid Grid.Column="1" Margin="12">
+            <GridSplitter Grid.Column="1"
+                          Width="5"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Stretch"
+                          Background="{StaticResource LafmBorderBrush}"
+                          ShowsPreview="True"/>
+
+            <Grid Grid.Column="2" Margin="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
                 <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
                            Text="Select a movie, series, or season folder in the tree."
                            Foreground="Gray">
@@ -127,6 +221,7 @@
                                     <MultiDataTrigger.Conditions>
                                         <Condition Binding="{Binding ShowFolderRenamePanel}" Value="False"/>
                                         <Condition Binding="{Binding ShowSeasonPanel}" Value="False"/>
+                                        <Condition Binding="{Binding ShowCollectionPanel}" Value="False"/>
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Visibility" Value="Visible"/>
                                 </MultiDataTrigger>
@@ -158,6 +253,88 @@
                         <TextBlock Text="Year is missing — you can still apply." Foreground="DarkOrange"
                                    Visibility="{Binding MissingYearWarning, Converter={StaticResource BoolToVis}}"
                                    Margin="0,0,0,8"/>
+                        <TextBlock Text="No subtitles found (external sidecar or embedded track)." Foreground="DarkOrange"
+                                   Margin="0,0,0,4">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding MissingSubtitlesWarning}" Value="True"/>
+                                                <Condition Binding="{Binding ShowMoviePanel}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding ShowMoviePanel}" Value="True"/>
+                                                <Condition Binding="{Binding MissingSubtitlesWarning}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding ShowMoviePanel}" Value="True"/>
+                                                <Condition Binding="{Binding MissingSubtitlesIgnored}" Value="True"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Button Content="Download subtitles…" Command="{Binding DownloadSubtitlesForMovieCommand}"
+                                    Padding="8,4" Margin="0,0,8,0"
+                                    Visibility="{Binding MissingSubtitlesWarning, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="Ignore" Command="{Binding IgnoreMissingSubtitlesForFolderCommand}"
+                                    Padding="8,4" Margin="0,0,8,0"
+                                    Visibility="{Binding MissingSubtitlesWarning, Converter={StaticResource BoolToVis}}"/>
+                            <TextBlock Text="Missing subs ignored." Foreground="#666" VerticalAlignment="Center"
+                                       Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                            <Button Content="Undo ignore" Command="{Binding UnignoreMissingSubtitlesForFolderCommand}"
+                                    Padding="8,4"
+                                    Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,0,8">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShowSeriesPanel}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="Missing subtitle warnings for this show and its seasons."
+                                       Foreground="#666" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Ignore missing subs for show" Command="{Binding IgnoreMissingSubtitlesForFolderCommand}"
+                                        Padding="8,4" Margin="0,0,8,0"
+                                        Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource InverseBool}}"/>
+                                <TextBlock Text="Ignored." Foreground="#666" VerticalAlignment="Center"
+                                           Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                                <Button Content="Undo ignore" Command="{Binding UnignoreMissingSubtitlesForFolderCommand}"
+                                        Padding="8,4"
+                                        Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Text="Subtitle files are in a subfolder — move and rename them next to the video so players can use them."
+                                   Foreground="DarkOrange"
+                                   Visibility="{Binding MisplacedSubtitlesWarning, Converter={StaticResource BoolToVis}}"
+                                   TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <Button Content="Move subtitles…" Command="{Binding RelocateMisplacedSubtitlesForMovieCommand}"
+                                HorizontalAlignment="Left" Padding="8,4" Margin="0,0,0,8"
+                                Visibility="{Binding MisplacedSubtitlesWarning, Converter={StaticResource BoolToVis}}"/>
                         <TextBlock Text="Year" Margin="0,0,0,4"/>
                         <TextBox x:Name="YearBox" Text="{Binding YearOverride, UpdateSourceTrigger=PropertyChanged}"
                                  Width="120" HorizontalAlignment="Left" Margin="0,0,0,12"/>
@@ -196,7 +373,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Content="{Binding Text}" Margin="0,0,6,6" Padding="8,4"
+                                    <Button Content="{Binding Text}" Tag="{Binding}" Margin="0,0,6,6" Padding="8,4"
                                             Command="{Binding DataContext.ToggleTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}">
                                         <Button.Style>
@@ -223,12 +400,12 @@
                                             <ContextMenu>
                                                 <MenuItem Header="Add to blacklist"
                                                           Command="{Binding DataContext.AddTokenToBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          CommandParameter="{Binding}"
-                                                          IsEnabled="{Binding IsOnBlacklist, Converter={StaticResource InverseBool}}"/>
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource InverseBool}}"/>
                                                 <MenuItem Header="Remove from blacklist"
                                                           Command="{Binding DataContext.RemoveTokenFromBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          CommandParameter="{Binding}"
-                                                          IsEnabled="{Binding IsOnBlacklist}"/>
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                     </Button>
@@ -239,6 +416,200 @@
                                 Padding="12,6" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </ScrollViewer>
+
+                <Grid Visibility="{Binding ShowCollectionPanel, Converter={StaticResource BoolToVis}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="160"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Collection folder name" FontWeight="SemiBold"/>
+                    <TextBox x:Name="CollectionFolderNameBox" Grid.Row="1"
+                             Text="{Binding CollectionFolderName, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,4,0,8"/>
+                    <CheckBox Grid.Row="2" IsChecked="{Binding MoveMoviesToOwnFolders}" Margin="0,0,0,8"
+                              Content="Move each movie to its own folder"
+                              ToolTip="Creates a subfolder named after each movie and moves the video and subtitle files into it."/>
+                    <StackPanel Grid.Row="3">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPcLibraryActive}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="NAS destination folder" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button Content="Browse..." DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4"
+                                    Command="{Binding BrowseNasDestinationCommand}"/>
+                            <ComboBox ItemsSource="{Binding NasDestinations}"
+                                      SelectedItem="{Binding SelectedNasDestination}"
+                                      DisplayMemberPath="DisplayName"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <DataGrid Grid.Row="4" ItemsSource="{Binding MovieFileRows}" AutoGenerateColumns="False"
+                              SelectedItem="{Binding SelectedCollectionRow, Mode=TwoWay}"
+                              CanUserAddRows="False" Margin="0,0,0,8">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Original" Binding="{Binding OriginalFileName}" Width="*" IsReadOnly="True"/>
+                            <DataGridTemplateColumn Header="Subs" Width="148" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding SubtitlesBadge}" Foreground="DarkOrange" FontSize="11"
+                                                       VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="ToolTip" Value="No external sidecar or embedded subtitle track"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasMisplacedSubtitles}" Value="True">
+                                                                <Setter Property="ToolTip" Value="Subtitle files are in a subfolder"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Content="↗" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Move subtitles next to video"
+                                                    Command="{Binding DataContext.RelocateMisplacedSubtitlesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding SourcePath}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasMisplacedSubtitles}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="⊘" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Ignore missing subs for this movie"
+                                                    Command="{Binding DataContext.IgnoreMissingSubtitlesForCollectionMovieCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowMissingSubtitlesActions}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="↩" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Undo ignore"
+                                                    Command="{Binding DataContext.UnignoreMissingSubtitlesForCollectionMovieCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowUnignoreSubtitlesAction}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridCheckBoxColumn Header="Pin" Binding="{Binding IsPinned}" Width="50"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="5" Margin="0,0,0,8">
+                        <TextBlock Text="{Binding CollectionMovieStatus}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding SelectedCollectionRow.OriginalFileName}" TextWrapping="Wrap"
+                                   Foreground="#666" Margin="0,2,0,8"/>
+                        <TextBlock Text="Suggested name"/>
+                        <TextBox x:Name="CollectionMoviePreviewBox"
+                                 Text="{Binding SelectedCollectionRow.PreviewName, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,4,0,4"/>
+                        <Button Content="Reset from tokens" Command="{Binding ResetCollectionMovieFromTokensCommand}"
+                                HorizontalAlignment="Left" Padding="6,2" Margin="0,0,0,8"/>
+                        <TextBlock Text="Year"/>
+                        <TextBox Text="{Binding SelectedCollectionRow.YearOverride, UpdateSourceTrigger=PropertyChanged}"
+                                 Width="120" HorizontalAlignment="Left" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <DockPanel Grid.Row="6" LastChildFill="True">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Tokens for selected movie (click to exclude · right-click to blacklist)"
+                                   Margin="0,0,0,6"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding MovieTokens}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding Text}" Tag="{Binding}" Margin="0,0,6,6" Padding="6,3"
+                                            Command="{Binding DataContext.ToggleTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}">
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsExcluded}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsOnBlacklist}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="DarkOrange"/>
+                                                        <Setter Property="BorderThickness" Value="1"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsKeyboardFocused}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#0078D4"/>
+                                                        <Setter Property="BorderThickness" Value="2"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Add to blacklist"
+                                                          Command="{Binding DataContext.AddTokenToBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource InverseBool}}"/>
+                                                <MenuItem Header="Remove from blacklist"
+                                                          Command="{Binding DataContext.RemoveTokenFromBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <StackPanel Grid.Row="7" Orientation="Horizontal" VerticalAlignment="Top"
+                                Margin="0,12,0,8">
+                        <Button Content="Next movie (Ctrl+Enter)" Command="{Binding AdvanceCollectionMovieCommand}"
+                                Padding="12,6" VerticalAlignment="Top"/>
+                        <Button Content="Apply all" Command="{Binding ApplyCollectionCommand}"
+                                Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"/>
+                        <Button Content="Fix subtitles in folder…" Command="{Binding RelocateMisplacedSubtitlesForFolderCommand}"
+                                Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"/>
+                        <Button Content="Ignore missing subs" Command="{Binding IgnoreMissingSubtitlesForFolderCommand}"
+                                Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"
+                                Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource InverseBool}}"/>
+                        <Button Content="Undo ignore" Command="{Binding UnignoreMissingSubtitlesForFolderCommand}"
+                                Padding="12,6" Margin="8,0,0,0" VerticalAlignment="Top"
+                                Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                    </StackPanel>
+                </Grid>
 
                 <Grid Visibility="{Binding ShowSeasonPanel, Converter={StaticResource BoolToVis}}">
                     <Grid.RowDefinitions>
@@ -286,17 +657,111 @@
                                   SelectedItem="{Binding SelectedNasDestination}"
                                   DisplayMemberPath="DisplayName"/>
                     </DockPanel>
-                    <DataGrid Grid.Row="6" ItemsSource="{Binding EpisodeRows}" AutoGenerateColumns="False"
+                    <DataGrid x:Name="EpisodeDataGrid" Grid.Row="6" ItemsSource="{Binding EpisodeRows}" AutoGenerateColumns="False"
                               CanUserAddRows="False" Margin="0,0,0,8">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Original" Binding="{Binding OriginalFileName}" Width="*" IsReadOnly="True"/>
+                            <DataGridTemplateColumn Header="Subs" Width="168" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding SubtitlesBadge}" Foreground="DarkOrange" FontSize="11"
+                                                       VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="ToolTip" Value="No external sidecar or embedded subtitle track"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasMisplacedSubtitles}" Value="True">
+                                                                <Setter Property="ToolTip" Value="Subtitle files are in a subfolder"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <Button Content="↗" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Move subtitles next to video"
+                                                    Command="{Binding DataContext.RelocateMisplacedSubtitlesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding SourcePath}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasMisplacedSubtitles}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="…" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Download subtitles"
+                                                    Command="{Binding DataContext.DownloadSubtitlesForEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowMissingSubtitlesActions}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="⊘" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Ignore missing subs for this episode"
+                                                    Command="{Binding DataContext.IgnoreMissingSubtitlesForEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowMissingSubtitlesActions}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Button Content="↩" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Undo ignore"
+                                                    Command="{Binding DataContext.UnignoreMissingSubtitlesForEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ShowUnignoreSubtitlesAction}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Preview" Binding="{Binding PreviewName}" Width="*" IsReadOnly="True"/>
                             <DataGridTextColumn Header="Episode title" Binding="{Binding EpisodeTitle, UpdateSourceTrigger=PropertyChanged}" Width="160"/>
                             <DataGridCheckBoxColumn Header="Pin" Binding="{Binding IsPinned}" Width="50"/>
                         </DataGrid.Columns>
                     </DataGrid>
                     <StackPanel Grid.Row="7">
-                        <TextBlock Text="Reference tokens (click to exclude · right-click to blacklist)" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Ignore missing subs" Command="{Binding IgnoreMissingSubtitlesForFolderCommand}"
+                                        Padding="8,4" Margin="0,0,8,0"
+                                        Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource InverseBool}}"/>
+                                <Button Content="Undo ignore" Command="{Binding UnignoreMissingSubtitlesForFolderCommand}"
+                                        Padding="8,4" Margin="0,0,8,0"
+                                        Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                                <Button Content="Clear episode titles" Command="{Binding ClearAllEpisodeTitlesCommand}"
+                                        Padding="8,4"/>
+                            </StackPanel>
+                            <TextBlock Text="Reference tokens (click to exclude · updates episode titles · right-click to blacklist)"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
                         <ItemsControl ItemsSource="{Binding MovieTokens}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -305,7 +770,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Content="{Binding Text}" Margin="0,0,6,6" Padding="6,3"
+                                    <Button Content="{Binding Text}" Tag="{Binding}" Margin="0,0,6,6" Padding="6,3"
                                             Command="{Binding DataContext.ToggleTokenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                             CommandParameter="{Binding}">
                                         <Button.Style>
@@ -329,12 +794,12 @@
                                             <ContextMenu>
                                                 <MenuItem Header="Add to blacklist"
                                                           Command="{Binding DataContext.AddTokenToBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          CommandParameter="{Binding}"
-                                                          IsEnabled="{Binding IsOnBlacklist, Converter={StaticResource InverseBool}}"/>
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource InverseBool}}"/>
                                                 <MenuItem Header="Remove from blacklist"
                                                           Command="{Binding DataContext.RemoveTokenFromBlacklistCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                          CommandParameter="{Binding}"
-                                                          IsEnabled="{Binding IsOnBlacklist}"/>
+                                                          CommandParameter="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          IsEnabled="{Binding PlacementTarget.Tag.IsOnBlacklist, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                     </Button>
@@ -343,8 +808,44 @@
                         </ItemsControl>
                         <Button Content="Apply all (Ctrl+Enter)" Command="{Binding ApplySeasonCommand}"
                                 HorizontalAlignment="Left" Padding="12,6" Margin="0,12,0,0"/>
+                        <Button Content="Fix subtitles in folder…" Command="{Binding RelocateMisplacedSubtitlesForFolderCommand}"
+                                HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Grid>
+                </Grid>
+
+                <Border Grid.Row="1" Margin="0,12,0,0" Padding="0,8,0,0"
+                        BorderBrush="{StaticResource LafmBorderBrush}" BorderThickness="0,1,0,0"
+                        Visibility="{Binding ShowFolderFilesPanel, Converter={StaticResource BoolToVis}}">
+                    <Expander Header="All files in folder" IsExpanded="True">
+                        <StackPanel>
+                            <TextBlock Text="{Binding FolderFilesSummary}" Foreground="#666" Margin="0,0,0,8"/>
+                            <ItemsControl ItemsSource="{Binding FolderFileExtensions}" Margin="0,0,0,8">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding DeleteButtonText}"
+                                                Command="{Binding DataContext.DeleteFilesByExtensionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding Extension}"
+                                                Padding="8,4" Margin="0,0,8,6"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <DataGrid ItemsSource="{Binding FolderFiles}" AutoGenerateColumns="False"
+                                      CanUserAddRows="False" MaxHeight="220" HeadersVisibility="Column">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="*" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Type" Binding="{Binding Extension}" Width="80" IsReadOnly="True"/>
+                                    <DataGridTextColumn Header="Size" Binding="{Binding SizeDisplay}" Width="80" IsReadOnly="True"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Expander>
+                </Border>
             </Grid>
         </Grid>
     </DockPanel>

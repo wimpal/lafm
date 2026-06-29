@@ -1,0 +1,2 @@
+- auto change subtitle files with media file changes
+- nicer ui

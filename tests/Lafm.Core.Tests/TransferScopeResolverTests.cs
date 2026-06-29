@@ -79,21 +79,25 @@ public class TransferScopeResolverTests : IDisposable
     }
 
     [Fact]
-    public void Selection_candidates_at_series_root_return_show_folders_only()
+    public void Selection_candidates_at_series_root_include_shows_and_flat_season_folders()
     {
         var showA = Path.Combine(_settings.PcSeriesPath, "Show A");
         var showB = Path.Combine(_settings.PcSeriesPath, "Show B");
+        var flatSeason = Path.Combine(_settings.PcSeriesPath, "Invincible - Season 04");
         Directory.CreateDirectory(Path.Combine(showA, "Season 01"));
         Directory.CreateDirectory(Path.Combine(showA, "Season 02"));
         Directory.CreateDirectory(Path.Combine(showB, "Season 01"));
+        Directory.CreateDirectory(flatSeason);
         File.WriteAllText(Path.Combine(showA, "Season 01", "Show A - s01e01.mkv"), "x");
         File.WriteAllText(Path.Combine(showB, "Season 01", "Show B - s01e01.mkv"), "x");
+        File.WriteAllText(Path.Combine(flatSeason, "Invincible - s04e01.mkv"), "x");
 
         var folders = TransferScopeResolver.ResolveSelectionCandidates(_settings.PcSeriesPath, _settings);
 
-        Assert.Equal(2, folders.Count);
+        Assert.Equal(3, folders.Count);
         Assert.Contains(folders, f => f.EndsWith("Show A", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(folders, f => f.EndsWith("Show B", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("Invincible - Season 04", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -107,6 +111,49 @@ public class TransferScopeResolverTests : IDisposable
         Assert.Equal(2, folders.Count);
         Assert.Contains(folders, f => f.EndsWith("Alpha (2020)", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(folders, f => f.EndsWith("Beta (2021)", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Selection_candidates_at_movies_root_include_movie_container_folders()
+    {
+        CreateMovieFolder("Alpha (2020)");
+        var container = Path.Combine(_settings.PcMoviesPath, "Ice Age");
+        Directory.CreateDirectory(container);
+        CreateMovieFolderInParent(container, "Ice Age (2002)");
+        CreateMovieFolderInParent(container, "Ice Age The Meltdown (2006)");
+
+        var folders = TransferScopeResolver.ResolveSelectionCandidates(_settings.PcMoviesPath, _settings);
+
+        Assert.Equal(2, folders.Count);
+        Assert.Contains(folders, f => f.EndsWith("Alpha (2020)", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("Ice Age", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Selection_candidates_for_movie_container_returns_container_folder()
+    {
+        var container = Path.Combine(_settings.PcMoviesPath, "Enola Holmes");
+        Directory.CreateDirectory(container);
+        CreateMovieFolderInParent(container, "Enola Holmes (2020)");
+        CreateMovieFolderInParent(container, "Enola Holmes 2 (2022)");
+
+        var folders = TransferScopeResolver.ResolveSelectionCandidates(container, _settings);
+
+        Assert.Single(folders);
+        Assert.EndsWith("Enola Holmes", folders[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ResolveFolders_at_movies_root_includes_movie_container_folders()
+    {
+        var container = Path.Combine(_settings.PcMoviesPath, "Ice Age");
+        Directory.CreateDirectory(container);
+        CreateMovieFolderInParent(container, "Ice Age (2002)");
+
+        var folders = TransferScopeResolver.ResolveFolders(_settings.PcMoviesPath, _settings);
+
+        Assert.Single(folders);
+        Assert.EndsWith("Ice Age", folders[0], StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -128,5 +175,12 @@ public class TransferScopeResolverTests : IDisposable
         Directory.CreateDirectory(path);
         File.WriteAllText(Path.Combine(path, "video.mkv"), "x");
         return path;
+    }
+
+    private static void CreateMovieFolderInParent(string parent, string name)
+    {
+        var path = Path.Combine(parent, name);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "video.mkv"), "x");
     }
 }

@@ -1,0 +1,22 @@
+<Window x:Class="Lafm.App.RenamePreviewDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rename preview" Height="440" Width="760"
+        Icon="/Assets/lafm-icon.ico"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
+    <DockPanel Margin="12">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Apply" IsDefault="True" Click="ApplyClick" Padding="12,4" Margin="0,0,8,0"/>
+            <Button Content="Cancel" IsCancel="True" Padding="12,4"/>
+        </StackPanel>
+        <TextBlock x:Name="TitleText" DockPanel.Dock="Top" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <TextBlock x:Name="WarningText" DockPanel.Dock="Top" Foreground="DarkOrange" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <DataGrid x:Name="ItemsGrid" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Current" Binding="{Binding OldFullPath}" Width="*"/>
+                <DataGridTextColumn Header="New" Binding="{Binding NewFullPath}" Width="*"/>
+                <DataGridTextColumn Header="Status" Binding="{Binding Message}" Width="180"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

@@ -1,0 +1,32 @@
+<Window x:Class="Lafm.App.SubtitlePickDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Download subtitles" Height="520" Width="980"
+        Icon="/Assets/lafm-icon.ico"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip">
+    <DockPanel Margin="12">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <CheckBox x:Name="IncludeMachineTranslatedBox" Content="Include machine/AI translated"
+                      VerticalAlignment="Center" Margin="0,0,16,0" Checked="IncludeMachineTranslatedChanged"
+                      Unchecked="IncludeMachineTranslatedChanged"/>
+            <Button Content="Refresh" Click="RefreshClick" Padding="12,4" Margin="0,0,8,0"/>
+            <Button Content="Download selected" IsDefault="True" Click="DownloadClick" Padding="12,4" Margin="0,0,8,0"/>
+            <Button Content="Cancel" IsCancel="True" Padding="12,4"/>
+        </StackPanel>
+        <TextBlock x:Name="HeaderText" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <TextBlock x:Name="StatusText" DockPanel.Dock="Top" Foreground="#666" TextWrapping="Wrap" Margin="0,0,0,8"/>
+        <DataGrid x:Name="ResultsGrid" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                  SelectionMode="Single">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Language" Binding="{Binding Language}" Width="70"/>
+                <DataGridTextColumn Header="Match" Binding="{Binding MatchLabel}" Width="80"/>
+                <DataGridTextColumn Header="Video" Binding="{Binding VideoDuration}" Width="72"/>
+                <DataGridTextColumn Header="Subtitle" Binding="{Binding SubtitleDuration}" Width="72"/>
+                <DataGridTextColumn Header="Release" Binding="{Binding Release}" Width="*"/>
+                <DataGridTextColumn Header="Downloads" Binding="{Binding DownloadCount}" Width="80"/>
+                <DataGridCheckBoxColumn Header="Trusted" Binding="{Binding FromTrusted, Mode=OneWay}" Width="70" IsReadOnly="True"/>
+                <DataGridCheckBoxColumn Header="HI" Binding="{Binding HearingImpaired, Mode=OneWay}" Width="40" IsReadOnly="True"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

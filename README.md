@@ -8,6 +8,22 @@ Windows desktop app for renaming staged movies and TV episodes before copying th
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (or the SDK matching `TargetFramework` in the projects)
 - NAS paths reachable in Explorer (UNC or mapped drive)
 - `robocopy` (included with Windows)
+- `ffprobe` from [FFmpeg](https://ffmpeg.org/download.html) (optional; detects embedded subtitles inside video files)
+- [OpenSubtitles API key](https://www.opensubtitles.com/en/consumers) (optional; required for subtitle download)
+
+## Subtitle download
+
+When a movie or episode is missing subtitles, use **Download subtitles…** to search [OpenSubtitles.com](https://www.opensubtitles.com), pick a result, and save a `.srt` sidecar next to the video file.
+
+1. Open **Settings → Subtitles** and paste your OpenSubtitles API key.
+2. Set preferred languages (comma-separated, e.g. `en,nl`).
+3. Select a movie or episode with **No subs**, click **Download subtitles…**, choose a result, and confirm.
+
+LAFM searches by file hash first (most accurate), then falls back to title/year or show/season/episode metadata. The pick dialog shows video duration and can check subtitle duration for the **selected row only** (each check uses one download). After download, it compares video duration (via ffprobe) to the subtitle’s last cue and warns if they differ by more than a few minutes.
+
+**OpenSubtitles download limit:** free API keys are limited to about **5 subtitle downloads per 24 hours**. Searching does not count; previewing subtitle duration and saving a file each use one download. If you hit the limit, wait until the quota resets (the app shows the reset time when available).
+
+Downloaded sidecars are renamed and copied to NAS with the rest of the folder.
 
 ## Build and run
 
@@ -78,5 +94,3 @@ dotnet run --project src/Lafm.App/Lafm.App.csproj
 ```powershell
 dotnet test
 ```
-
-Parser fixtures cover release names like `Encino.Man.1992.1080p...`, `Iron Lung (2026) [1080p]...`, and `The.Breakfast.Club.1985.REMASTERED...`.

@@ -6,6 +6,9 @@ namespace Lafm.Core.Transfer;
 
 public sealed class RobocopyTransferService
 {
+    private readonly object _activeProcessGate = new();
+    private Process? _activeRobocopyProcess;
+
     private const int RobocopyThreads = 8;
     private const int ProgressPollMilliseconds = 1500;
     private const double JobCopyPhaseEnd = 85;
@@ -117,6 +120,31 @@ public sealed class RobocopyTransferService
         return summary;
     }
 
+    public void KillActiveTransfer()
+    {
+        Process? process;
+        lock (_activeProcessGate)
+        {
+            process = _activeRobocopyProcess;
+        }
+
+        if (process is null)
+            return;
+
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch { /* ignore */ }
+    }
+
+    public static long MeasureFolderTransferBytes(string sourceFolder, AppSettings settings)
+    {
+        var files = GetTransferFiles(sourceFolder, settings);
+        return files.Sum(f => new FileInfo(f).Length);
+    }
+
     private static TransferJobPlan CreateJobPlan(string sourceFolder, AppSettings settings)
     {
         var files = GetTransferFiles(sourceFolder, settings);
@@ -152,6 +180,8 @@ public sealed class RobocopyTransferService
         var filesToTransfer = plan.Files;
         var bytesTotal = plan.BytesTotal;
         var filesTotal = filesToTransfer.Count;
+        var startedAt = DateTime.UtcNow;
+        var stopwatch = Stopwatch.StartNew();
 
         var batchBytesAtJobStart = batch.BatchBytesCompleted;
 
@@ -198,7 +228,8 @@ public sealed class RobocopyTransferService
                 speedTracker: tracker);
         }
 
-        ReportJobPhase(TransferPhase.Preparing, 0, $"Preparing \"{folderName}\"...");
+        ReportJobPhase(TransferPhase.Preparing, 0,
+            $"\"{folderName}\" — scanning {filesTotal} file(s) ({TransferProgressInfo.FormatBytes(bytesTotal)})...");
 
         if (filesTotal == 0)
         {
@@ -209,10 +240,12 @@ public sealed class RobocopyTransferService
         var destBytesBefore = GetJobBytesOnDest(destFolder, sourceFolder, filesToTransfer);
         var alreadyComplete = destBytesBefore >= bytesTotal;
 
-        ReportJobPhase(TransferPhase.Copying, alreadyComplete ? JobCopyPhaseEnd : 2,
+        ReportJobPhase(
+            alreadyComplete ? TransferPhase.Verifying : TransferPhase.Copying,
+            alreadyComplete ? JobVerifyPhaseStart : 2,
             alreadyComplete
-                ? $"\"{folderName}\" already on NAS — verifying..."
-                : $"Copying \"{folderName}\" — {filesTotal} file(s) ({TransferProgressInfo.FormatBytes(bytesTotal)})...",
+                ? $"\"{folderName}\" — already on NAS, checking files..."
+                : $"\"{folderName}\" — starting copy of {filesTotal} file(s) ({TransferProgressInfo.FormatBytes(bytesTotal)})...",
             jobBytesCompleted: Math.Min(destBytesBefore, bytesTotal),
             tracker: speedTracker);
 
@@ -226,11 +259,18 @@ public sealed class RobocopyTransferService
 
             if (exitCode >= 8)
             {
+                stopwatch.Stop();
                 ReportJobPhase(TransferPhase.Failed, 0,
                     $"Robocopy failed for \"{folderName}\" (exit code {exitCode}).");
                 results.Add(new TransferItemResult(
                     sourceFolder, destFolder, false,
-                    $"Robocopy failed with exit code {exitCode}."));
+                    $"Robocopy failed with exit code {exitCode}.",
+                    bytesTotal,
+                    filesTotal,
+                    startedAt,
+                    DateTime.UtcNow,
+                    CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
+                    BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed)));
                 return results;
             }
         }
@@ -247,16 +287,19 @@ public sealed class RobocopyTransferService
                 + (i + 1) / (double)filesTotal * (100 - JobVerifyPhaseStart);
 
             ReportJobPhase(TransferPhase.Verifying, jobPercent,
-                $"Verifying \"{folderName}\" ({i + 1}/{filesTotal})...",
+                $"\"{folderName}\" — checking file {i + 1} of {filesTotal} ({fileName})...",
                 currentFileName: fileName,
-                filesCompleted: i + 1,
+                filesCompleted: i,
                 jobBytesCompleted: verifiedBytes);
 
             TransferItemResult item;
 
             if (!File.Exists(destFile))
             {
-                item = new TransferItemResult(srcFile, destFile, false, "File not found on NAS after copy.");
+                item = new TransferItemResult(srcFile, destFile, false, "File not found on NAS after copy.",
+                    bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
+                    CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
+                    BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
             }
             else
             {
@@ -265,11 +308,17 @@ public sealed class RobocopyTransferService
                 if (srcLen != destLen)
                 {
                     item = new TransferItemResult(srcFile, destFile, false,
-                        $"Size mismatch (local {srcLen}, NAS {destLen}).");
+                        $"Size mismatch (local {srcLen}, NAS {destLen}).",
+                        bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
+                        CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
+                        BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
                 }
                 else
                 {
-                    item = new TransferItemResult(srcFile, destFile, true);
+                    item = new TransferItemResult(srcFile, destFile, true, null,
+                        bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
+                        CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
+                        BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
                 }
             }
 
@@ -279,7 +328,20 @@ public sealed class RobocopyTransferService
         return results;
     }
 
-    private static async Task<int> RunRobocopyAsync(
+    private static double CalculateAverageMegabytesPerSecond(long bytes, TimeSpan elapsed) =>
+        elapsed.TotalSeconds <= 0 ? 0 : bytes / 1024d / 1024d / elapsed.TotalSeconds;
+
+    private static string BuildDiagnosticHint(long bytes, int fileCount, TimeSpan elapsed)
+    {
+        var mbps = CalculateAverageMegabytesPerSecond(bytes, elapsed);
+        if (fileCount > 500)
+            return "Many small files can reduce copy speed.";
+        if (mbps > 0 && mbps < 25)
+            return "Speed is low for a wired LAN; check Wi-Fi, NAS load, or link speed.";
+        return string.Empty;
+    }
+
+    private async Task<int> RunRobocopyAsync(
         string source,
         string dest,
         long destBytesBefore,
@@ -329,6 +391,7 @@ public sealed class RobocopyTransferService
             progress, speedTracker, cts.Token);
 
         process.Start();
+        SetActiveRobocopyProcess(process);
         try
         {
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
@@ -344,11 +407,30 @@ public sealed class RobocopyTransferService
 
             throw;
         }
+        finally
+        {
+            ClearActiveRobocopyProcess(process);
+        }
 
         await cts.CancelAsync().ConfigureAwait(false);
         try { await pollTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
 
         return process.ExitCode;
+    }
+
+    private void SetActiveRobocopyProcess(Process process)
+    {
+        lock (_activeProcessGate)
+            _activeRobocopyProcess = process;
+    }
+
+    private void ClearActiveRobocopyProcess(Process process)
+    {
+        lock (_activeProcessGate)
+        {
+            if (ReferenceEquals(_activeRobocopyProcess, process))
+                _activeRobocopyProcess = null;
+        }
     }
 
     private static async Task PollCopyProgressAsync(
@@ -386,10 +468,13 @@ public sealed class RobocopyTransferService
                 : jobPercent;
             var dataPercent = (int)(jobRatio * 100);
             var speed = speedTracker.UpdateDelta(delta);
+            var bytesComplete = bytesTotal > 0 && copied >= bytesTotal;
+            var phase = bytesComplete ? TransferPhase.Finalizing : TransferPhase.Copying;
+            var message = bytesComplete
+                ? $"\"{folderName}\" — waiting for NAS to finish writing ({TransferProgressInfo.FormatBytes(bytesTotal)})..."
+                : $"\"{folderName}\" — {dataPercent}% copied ({TransferProgressInfo.FormatBytes(copied)} / {TransferProgressInfo.FormatBytes(bytesTotal)})";
 
-            Report(progress, TransferPhase.Copying, overallPercent, jobPercent,
-                $"Copying \"{folderName}\" — {dataPercent}% of this {jobTypeLabel.ToLowerInvariant()} " +
-                $"({TransferProgressInfo.FormatBytes(copied)} / {TransferProgressInfo.FormatBytes(bytesTotal)})",
+            Report(progress, phase, overallPercent, jobPercent, message,
                 currentFolderName: folderName,
                 jobIndex: jobIndex, jobCount: jobCount,
                 jobTypeLabel: jobTypeLabel,
@@ -461,7 +546,7 @@ public sealed class RobocopyTransferService
             BytesTotal = bytesTotal,
             BatchBytesTotal = batch?.BatchBytesTotal ?? 0,
             BatchBytesCompleted = batchBytesCompleted,
-            BytesPerSecond = phase == TransferPhase.Copying ? speed : 0
+            BytesPerSecond = phase is TransferPhase.Copying or TransferPhase.Finalizing ? speed : 0
         });
     }
 

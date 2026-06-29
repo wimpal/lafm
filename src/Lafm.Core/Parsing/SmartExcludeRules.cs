@@ -6,9 +6,9 @@ public static partial class SmartExcludeRules
 {
     private static readonly string[] ExactExcludes =
     [
-        "REMASTERED", "REPACK", "PROPER", "EXTENDED", "UNRATED", "DIRECTORS",
+        "REMASTERED", "REPACK", "PROPER", "EXTENDED", "UNRATED", "DIRECTORS", "INTERNAL",
         "WEBRip", "WEB-DL", "WEBDL", "BluRay", "BDRip", "DVDRip", "HDTV",
-        "HDRip", "WEBRip", "AMZN", "NF", "DSNP"
+        "HDRip", "WEBRip", "AMZN", "NF", "DSNP", "IMDB", "TMDB"
     ];
 
     public static bool ShouldAutoExclude(string token)
@@ -27,6 +27,9 @@ public static partial class SmartExcludeRules
         if (BracketOnlyNumericRegex().IsMatch(t))
             return true;
 
+        if (ImdbStyleRatingRegex().IsMatch(t))
+            return true;
+
         if (t.StartsWith('[') && t.EndsWith(']'))
             return true;
 
@@ -38,11 +41,66 @@ public static partial class SmartExcludeRules
             || t.Contains("720p", StringComparison.OrdinalIgnoreCase))
             return true;
 
+        if (IsRomanNumeral(t))
+            return false;
+
         if (t.Length <= 6 && IsAllUpperReleaseGroup(t))
             return true;
 
         return false;
     }
+
+    public static bool IsRomanNumeral(string token)
+    {
+        var t = token.Trim();
+        if (t.Length is 0 or > 6)
+            return false;
+
+        if (!RomanNumeralCharsRegex().IsMatch(t))
+            return false;
+
+        return TryParseRomanNumeral(t, out var value) && value is > 0 and <= 30;
+    }
+
+    private static bool TryParseRomanNumeral(string input, out int value)
+    {
+        value = 0;
+        var t = input.ToUpperInvariant();
+
+        for (var i = 0; i < t.Length; i++)
+        {
+            var current = RomanDigitValue(t[i]);
+            if (current == 0)
+                return false;
+
+            if (i + 1 < t.Length)
+            {
+                var next = RomanDigitValue(t[i + 1]);
+                if (next > current)
+                {
+                    value += next - current;
+                    i++;
+                    continue;
+                }
+            }
+
+            value += current;
+        }
+
+        return value > 0;
+    }
+
+    private static int RomanDigitValue(char c) => c switch
+    {
+        'I' => 1,
+        'V' => 5,
+        'X' => 10,
+        'L' => 50,
+        'C' => 100,
+        'D' => 500,
+        'M' => 1000,
+        _ => 0
+    };
 
     private static bool IsAllUpperReleaseGroup(string t)
     {
@@ -95,5 +153,11 @@ public static partial class SmartExcludeRules
 
     [GeneratedRegex(@"^\d{4}$")]
     private static partial Regex PlainYearRegex();
+
+    [GeneratedRegex(@"^\d{1,2}\.\d$")]
+    private static partial Regex ImdbStyleRatingRegex();
+
+    [GeneratedRegex(@"^[IVXLCDM]+$", RegexOptions.IgnoreCase)]
+    private static partial Regex RomanNumeralCharsRegex();
 
 }

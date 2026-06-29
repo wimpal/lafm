@@ -4,7 +4,13 @@ public sealed record TransferItemResult(
     string SourcePath,
     string DestinationPath,
     bool Success,
-    string? Error = null);
+    string? Error = null,
+    long BytesTotal = 0,
+    int FileCount = 0,
+    DateTime? StartedAt = null,
+    DateTime? FinishedAt = null,
+    double AverageMegabytesPerSecond = 0,
+    string DiagnosticHint = "");
 
 public sealed class TransferSummary
 {

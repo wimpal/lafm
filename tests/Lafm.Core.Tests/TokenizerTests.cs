@@ -103,6 +103,21 @@ public class TokenizerTests
     }
 
     [Fact]
+    public void Season_Folder_Suggested_From_Episode_File_Names_When_Folder_Has_No_Season()
+    {
+        var suggested = TvNamingBuilder.SuggestSeasonFolderName(
+            "Top Gear",
+            "Top Gear",
+            episodeFileNames:
+            [
+                "Top Gear S15E01 - Icelandic Volcano.mp4",
+                "Top Gear S15E02 - Cheap Sports Saloons.mp4"
+            ]);
+
+        Assert.Equal("Top Gear - Season 15", suggested);
+    }
+
+    [Fact]
     public void Season_Folder_Normalized_With_Show_Title()
     {
         var normalized = TvNamingBuilder.NormalizeSeasonFolderName("Season 3", "Breaking Bad");
@@ -136,11 +151,144 @@ public class TokenizerTests
     }
 
     [Fact]
+    public void Episode_Title_Ignores_Internal_Release_Tag()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle("The.Witcher.US.S01E01.INTERNAL.1080p.mkv");
+
+        Assert.Null(title);
+    }
+
+    [Fact]
+    public void Episode_Title_Inferred_From_Dash_Separated_All_Caps_Words()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle(
+            "Orange Is the New Black - s01e06 - WAC Pack.mkv");
+
+        Assert.Equal("WAC Pack", title);
+    }
+
+    [Fact]
+    public void Episode_Title_Respects_Excluded_Reference_Terms()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle(
+            "The.Witcher.US.S01E01.INTERNAL.Gray.Matter.1080p.mkv",
+            ["INTERNAL"]);
+
+        Assert.Equal("Gray Matter", title);
+    }
+
+    [Fact]
+    public void Part_II_And_III_Preserved_In_Movie_Title()
+    {
+        var partTwo = FilenameTokenizer.Tokenize(
+            "Back To The Future Part II 1989 Remastered 1080p BluRay HEVC x265 5.1 BONE");
+        var partTwoResult = MovieNamingBuilder.Build(partTwo);
+        Assert.Equal("Back To The Future Part II (1989)", partTwoResult.BaseName);
+        Assert.False(partTwo.First(t => t.Text == "II").IsExcluded);
+
+        var partThree = FilenameTokenizer.Tokenize(
+            "Back To The Future Part III 1990 Remastered 1080p BluRay HEVC x265 5.1 BONE");
+        var partThreeResult = MovieNamingBuilder.Build(partThree);
+        Assert.Equal("Back To The Future Part III (1990)", partThreeResult.BaseName);
+        Assert.False(partThree.First(t => t.Text == "III").IsExcluded);
+    }
+
+    [Fact]
+    public void Sequel_number_and_year_split_when_dot_separated()
+    {
+        var tokens = FilenameTokenizer.Tokenize("Scary.Movie.5.2013.720p.BluRay.x264.700MB-Mkvking");
+        Assert.Contains(tokens, t => t.Text == "5" && t.Kind == TokenKind.Title);
+        Assert.Contains(tokens, t => t.Text == "2013" && t.Kind == TokenKind.Year);
+        Assert.Equal(2013, FilenameTokenizer.GetYearFromTokens(tokens));
+
+        var title = FilenameTokenizer.GetTitleFromTokens(tokens);
+        Assert.Contains("Scary", title);
+        Assert.Contains("Movie", title);
+        Assert.Contains("5", title);
+        Assert.DoesNotContain("2013", title);
+        Assert.DoesNotContain("5.2013", title);
+    }
+
+    [Fact]
+    public void Audio_channel_notation_stays_together()
+    {
+        var tokens = FilenameTokenizer.Tokenize("The.Breakfast.Club.1985.REMASTERED.1080p.BluRay.H264.AAC5.1");
+        Assert.Contains(tokens, t => t.Text == "AAC5.1");
+    }
+
+    [Fact]
+    public void Roman_numerals_are_not_treated_as_release_groups()
+    {
+        Assert.True(SmartExcludeRules.IsRomanNumeral("II"));
+        Assert.True(SmartExcludeRules.IsRomanNumeral("III"));
+        Assert.True(SmartExcludeRules.IsRomanNumeral("IV"));
+        Assert.False(SmartExcludeRules.IsRomanNumeral("BONE"));
+        Assert.False(SmartExcludeRules.IsRomanNumeral("HEVC"));
+    }
+
+    [Fact]
+    public void Episode_Title_Inferred_From_Space_Separated_Name()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle(
+            "The IT Crowd S01E01 Yesterdays Jam DVDRip BONE.mp4");
+
+        Assert.Equal("Yesterdays Jam", title);
+    }
+
+    [Fact]
+    public void Episode_Title_Respects_Excluded_Terms_In_Space_Separated_Name()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle(
+            "The IT Crowd S01E02 Calamity Jen DVDRip BONE.mp4",
+            ["Jen"]);
+
+        Assert.Equal("Calamity", title);
+    }
+
+    [Fact]
     public void Episode_Title_Inferred_For_Second_Dash_Separated_Episode()
     {
         var title = TvNamingBuilder.TryInferEpisodeTitle(
             "Tom Clancy's Jack Ryan (2018) - S03E02 - Old Haunts (1080p BluRay x265 Silence).mkv");
 
         Assert.Equal("Old Haunts", title);
+    }
+
+    [Fact]
+    public void Episode_Title_Keeps_Uppercase_Words_In_Dash_Separated_Title()
+    {
+        var title = TvNamingBuilder.TryInferEpisodeTitle(
+            "Top Gear S19E02 - Western USA Road Trip.mp4");
+
+        Assert.Equal("Western USA Road Trip", title);
+    }
+
+    [Fact]
+    public void Underscore_Separated_Episode_File_Tokens_Show_And_Episode()
+    {
+        var stem = "The_Mentalist_S01E01_x265_720p_BluRay_30NAMA";
+        var tokens = FilenameTokenizer.Tokenize(stem);
+
+        Assert.Contains(tokens, t => t.Text == "The" && t.Kind == TokenKind.Title && !t.IsExcluded);
+        Assert.Contains(tokens, t => t.Text == "Mentalist" && t.Kind == TokenKind.Title && !t.IsExcluded);
+        Assert.Contains(tokens, t => t.Text == "S01E01" && t.Kind == TokenKind.Episode);
+        Assert.Contains(tokens, t => t.Text == "720p" && t.IsExcluded);
+
+        Assert.Equal("The Mentalist", TvNamingBuilder.InferShowNameFromFileName(stem));
+        Assert.Equal("s01e01", TvNamingBuilder.TryParseEpisodeCode(stem + ".mkv"));
+    }
+
+    [Fact]
+    public void Show_Name_Falls_Back_To_Parent_Folder()
+    {
+        var showName = TvNamingBuilder.TryInferShowNameFromParentFolder(@"D:\Series\The Mentalist (2008)\s01");
+        Assert.Equal("The Mentalist", showName);
+    }
+
+    [Fact]
+    public void Show_Name_Parent_Fallback_Skips_Generic_Quality_Folders()
+    {
+        var showName = TvNamingBuilder.TryInferShowNameFromParentFolder(@"D:\Series\720p\s01");
+        Assert.Null(showName);
     }
 }

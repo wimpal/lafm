@@ -82,7 +82,6 @@ public static class TreeViewHelper
                 return childContainer;
 
             childContainer.ApplyTemplate();
-            childContainer.UpdateLayout();
             var found = GetTreeViewItem(childContainer, node);
             if (found is not null)
                 return found;

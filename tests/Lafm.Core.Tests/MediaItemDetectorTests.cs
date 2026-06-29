@@ -75,6 +75,31 @@ public class MediaItemDetectorTests : IDisposable
     }
 
     [Fact]
+    public void ClassifyPath_flat_season_folder_without_episode_codes()
+    {
+        var flatSeason = Path.Combine(_settings.PcSeriesPath, "Some Show - Season 01");
+        Directory.CreateDirectory(flatSeason);
+        File.WriteAllText(Path.Combine(flatSeason, "Some Show - 01 Pilot.mkv"), "x");
+        File.WriteAllText(Path.Combine(flatSeason, "Some Show - 02 Second.mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(flatSeason, _settings);
+
+        Assert.Equal(MediaSelectionKind.SeasonFolder, kind);
+    }
+
+    [Fact]
+    public void ClassifyPath_flat_season_folder_with_1x01_episode_codes()
+    {
+        var flatSeason = Path.Combine(_settings.PcSeriesPath, "Some Show");
+        Directory.CreateDirectory(flatSeason);
+        File.WriteAllText(Path.Combine(flatSeason, "Some Show - 1x01.mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(flatSeason, _settings);
+
+        Assert.Equal(MediaSelectionKind.SeasonFolder, kind);
+    }
+
+    [Fact]
     public void ClassifyPath_pc_movie_still_works()
     {
         var movie = Path.Combine(_settings.PcMoviesPath, "Alpha (2020)");
@@ -84,5 +109,151 @@ public class MediaItemDetectorTests : IDisposable
         var kind = MediaItemDetector.ClassifyPath(movie, _settings);
 
         Assert.Equal(MediaSelectionKind.MovieFolder, kind);
+    }
+
+    [Fact]
+    public void IsMovieCollectionFolder_false_when_only_sample_is_extra_video()
+    {
+        var movie = Path.Combine(_settings.NasMoviesPath, "Kingsman The Golden Circle (2017)");
+        Directory.CreateDirectory(movie);
+        File.WriteAllText(Path.Combine(movie, "Kingsman The Golden Circle (2017).mkv"), new string('x', 1000));
+        File.WriteAllText(Path.Combine(movie, "Kingsman The Golden Circle sample (2017).mkv"), "sample");
+
+        Assert.False(MediaItemDetector.IsMovieCollectionFolder(movie, _settings));
+    }
+
+    [Fact]
+    public void IsMovieContainerFolder_true_for_subfolder_collection()
+    {
+        var container = Path.Combine(_settings.PcMoviesPath, "Ice Age");
+        Directory.CreateDirectory(container);
+        var movie = Path.Combine(container, "Ice Age (2002)");
+        Directory.CreateDirectory(movie);
+        File.WriteAllText(Path.Combine(movie, "Ice Age (2002).mkv"), "x");
+
+        Assert.True(MediaItemDetector.IsMovieContainerFolder(container, _settings));
+    }
+
+    [Fact]
+    public void IsMovieContainerFolder_false_for_single_movie_folder()
+    {
+        var movie = Path.Combine(_settings.PcMoviesPath, "Alpha (2020)");
+        Directory.CreateDirectory(movie);
+        File.WriteAllText(Path.Combine(movie, "Alpha (2020).mkv"), "x");
+
+        Assert.False(MediaItemDetector.IsMovieContainerFolder(movie, _settings));
+    }
+
+    [Fact]
+    public void IsMovieContainerFolder_false_for_empty_folder()
+    {
+        var folder = Path.Combine(_settings.PcMoviesPath, "not-a-movie");
+        Directory.CreateDirectory(folder);
+
+        Assert.False(MediaItemDetector.IsMovieContainerFolder(folder, _settings));
+    }
+
+    [Fact]
+    public void GetPrimaryVideoFile_ignores_sample_files()
+    {
+        var movie = Path.Combine(_settings.NasMoviesPath, "Kingsman The Golden Circle (2017)");
+        Directory.CreateDirectory(movie);
+        var main = Path.Combine(movie, "Kingsman The Golden Circle (2017).mkv");
+        File.WriteAllText(main, new string('x', 1000));
+        File.WriteAllText(Path.Combine(movie, "Kingsman The Golden Circle sample (2017).mkv"), "sample");
+
+        Assert.Equal(main, MediaItemDetector.GetPrimaryVideoFile(movie, _settings));
+    }
+
+    [Fact]
+    public void HasExternalSubtitles_true_when_matching_srt_exists()
+    {
+        var settings = CreateSettingsWithSidecars();
+        var folder = Path.Combine(_settings.PcMoviesPath, "Movie (2020)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        File.WriteAllText(video, "x");
+        File.WriteAllText(Path.Combine(folder, "Movie (2020).srt"), "subs");
+
+        Assert.True(MediaItemDetector.HasExternalSubtitles(video, settings));
+    }
+
+    [Fact]
+    public void HasExternalSubtitles_true_for_language_suffix_sidecar()
+    {
+        var settings = CreateSettingsWithSidecars();
+        var folder = Path.Combine(_settings.PcMoviesPath, "Movie (2020)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        File.WriteAllText(video, "x");
+        File.WriteAllText(Path.Combine(folder, "Movie (2020).en.srt"), "subs");
+
+        Assert.True(MediaItemDetector.HasExternalSubtitles(video, settings));
+    }
+
+    [Fact]
+    public void HasExternalSubtitles_false_when_only_nfo_exists()
+    {
+        var settings = CreateSettingsWithSidecars();
+        var folder = Path.Combine(_settings.PcMoviesPath, "Movie (2020)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        File.WriteAllText(video, "x");
+        File.WriteAllText(Path.Combine(folder, "Movie (2020).nfo"), "meta");
+
+        Assert.False(MediaItemDetector.HasExternalSubtitles(video, settings));
+    }
+
+    [Fact]
+    public void HasExternalSubtitles_false_when_no_sidecar()
+    {
+        var settings = CreateSettingsWithSidecars();
+        var folder = Path.Combine(_settings.PcMoviesPath, "Movie (2020)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        File.WriteAllText(video, "x");
+
+        Assert.False(MediaItemDetector.HasExternalSubtitles(video, settings));
+    }
+
+    private AppSettings CreateSettingsWithSidecars() => new()
+    {
+        PcMoviesPath = _settings.PcMoviesPath,
+        PcSeriesPath = _settings.PcSeriesPath,
+        NasMoviesPath = _settings.NasMoviesPath,
+        NasShowsPath = _settings.NasShowsPath,
+        VideoExtensions = _settings.VideoExtensions,
+        SidecarExtensions = [".srt", ".vtt", ".nfo"]
+    };
+
+    [Fact]
+    public void IsLooseMovieFile_true_for_video_directly_in_movies_root()
+    {
+        var video = Path.Combine(_settings.PcMoviesPath, "Inception (2010).mkv");
+        File.WriteAllText(video, "x");
+
+        Assert.True(MediaItemDetector.IsLooseMovieFile(video, _settings));
+        Assert.Single(MediaItemDetector.GetLooseMovieFiles(_settings.PcMoviesPath, _settings));
+    }
+
+    [Fact]
+    public void IsLooseMovieFile_false_for_video_in_movie_folder()
+    {
+        var folder = Path.Combine(_settings.PcMoviesPath, "Inception (2010)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Inception (2010).mkv");
+        File.WriteAllText(video, "x");
+
+        Assert.False(MediaItemDetector.IsLooseMovieFile(video, _settings));
+        Assert.Empty(MediaItemDetector.GetLooseMovieFiles(_settings.PcMoviesPath, _settings));
+    }
+
+    [Fact]
+    public void IsLooseMovieFile_false_for_sample_in_movies_root()
+    {
+        var video = Path.Combine(_settings.PcMoviesPath, "Inception sample (2010).mkv");
+        File.WriteAllText(video, "x");
+
+        Assert.False(MediaItemDetector.IsLooseMovieFile(video, _settings));
     }
 }

@@ -15,13 +15,16 @@ public static class TransferScopeResolver
         var seriesPc = Normalize(settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
-            return ListChildFolders(path, settings, MediaSelectionKind.MovieFolder);
+            return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
             return ListSeasonFoldersUnder(seriesPc, settings);
 
         var kind = MediaItemDetector.ClassifyPath(path, settings);
         if (kind is MediaSelectionKind.MovieFolder or MediaSelectionKind.SeasonFolder)
+            return [path];
+
+        if (MediaItemDetector.IsMovieContainerFolder(path, settings))
             return [path];
 
         if (!string.IsNullOrEmpty(seriesPc)
@@ -49,10 +52,10 @@ public static class TransferScopeResolver
         var seriesPc = Normalize(settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
-            return ListChildFolders(path, settings, MediaSelectionKind.MovieFolder);
+            return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
-            return ListChildFolders(path, settings, MediaSelectionKind.ShowFolder);
+            return ListTopLevelSeriesFolders(path, settings);
 
         var kind = MediaItemDetector.ClassifyPath(path, settings);
         if (kind is MediaSelectionKind.MovieFolder
@@ -61,6 +64,9 @@ public static class TransferScopeResolver
         {
             return [path];
         }
+
+        if (MediaItemDetector.IsMovieContainerFolder(path, settings))
+            return [path];
 
         return [];
     }
@@ -85,6 +91,42 @@ public static class TransferScopeResolver
         foreach (var dir in Directory.GetDirectories(parentPath))
         {
             if (MediaItemDetector.ClassifyPath(dir, settings) == targetKind)
+                result.Add(Normalize(dir));
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Direct children under Movies: single-movie folders, multi-movie collections, and
+    /// container folders whose movies live in subfolders.
+    /// </summary>
+    private static List<string> ListTopLevelMovieFolders(string moviesRoot, AppSettings settings)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(moviesRoot))
+        {
+            var kind = MediaItemDetector.ClassifyPath(dir, settings);
+            if (kind == MediaSelectionKind.MovieFolder
+                || MediaItemDetector.IsMovieContainerFolder(dir, settings))
+            {
+                result.Add(Normalize(dir));
+            }
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Direct children under Series: show folders and flat single-season folders (episodes in the root folder).
+    /// </summary>
+    private static List<string> ListTopLevelSeriesFolders(string seriesRoot, AppSettings settings)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(seriesRoot))
+        {
+            var kind = MediaItemDetector.ClassifyPath(dir, settings);
+            if (kind is MediaSelectionKind.ShowFolder or MediaSelectionKind.SeasonFolder)
                 result.Add(Normalize(dir));
         }
 

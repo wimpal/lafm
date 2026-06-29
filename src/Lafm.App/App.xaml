@@ -4,9 +4,14 @@
              xmlns:converters="clr-namespace:Lafm.App.Converters"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-        <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis"/>
-        <converters:InverseBooleanConverter x:Key="InverseBool"/>
-        <converters:MediaLibrarySourceToIndexConverter x:Key="LibrarySourceToIndex"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/LafmResources.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+            <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVis"/>
+            <converters:InverseBooleanConverter x:Key="InverseBool"/>
+            <converters:MediaLibrarySourceToIndexConverter x:Key="LibrarySourceToIndex"/>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>

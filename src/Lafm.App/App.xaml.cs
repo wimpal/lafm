@@ -21,6 +21,19 @@ public partial class App : Application
             LogException(args.Exception);
             args.SetObserved();
         };
+        SessionEnding += (_, _) => ShutdownActiveTransfer();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        ShutdownActiveTransfer();
+        base.OnExit(e);
+    }
+
+    private static void ShutdownActiveTransfer()
+    {
+        if (Current.MainWindow is MainWindow mainWindow)
+            mainWindow.ShutdownTransfers();
     }
 
     private static void OnDispatcherUnhandledException(
