@@ -55,8 +55,10 @@ public sealed class SettingsStore
         foreach (var (label, path) in new[]
         {
             ("PC Movies", settings.PcMoviesPath),
+            ("PC Documentaries", settings.PcDocumentariesPath),
             ("PC Series", settings.PcSeriesPath),
             ("NAS Movies", settings.NasMoviesPath),
+            ("NAS Documentaries", settings.NasDocumentariesPath),
             ("NAS Shows", settings.NasShowsPath)
         })
         {

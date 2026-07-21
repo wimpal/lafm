@@ -12,9 +12,13 @@ public static class TransferScopeResolver
 
         var path = Normalize(sourcePath);
         var moviesPc = Normalize(settings.PcMoviesPath);
+        var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
+            return ListTopLevelMovieFolders(path, settings);
+
+        if (!string.IsNullOrEmpty(documentariesPc) && PathsEqual(path, documentariesPc))
             return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
@@ -49,9 +53,13 @@ public static class TransferScopeResolver
 
         var path = Normalize(sourcePath);
         var moviesPc = Normalize(settings.PcMoviesPath);
+        var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
+            return ListTopLevelMovieFolders(path, settings);
+
+        if (!string.IsNullOrEmpty(documentariesPc) && PathsEqual(path, documentariesPc))
             return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))

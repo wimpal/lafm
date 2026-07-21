@@ -37,22 +37,24 @@ dotnet run --project src/Lafm.App/Lafm.App.csproj
 
 1. Open **Settings** and set:
    - **PC Movies** — local staging folder for films
+   - **PC Documentaries** — local staging folder for documentaries
    - **PC Series** — local staging folder for TV
    - **NAS Movies** — destination on the NAS (e.g. `\\nas\media\movies`)
+   - **NAS Documentaries** — destination on the NAS (e.g. `\\nas\media\documentaries`)
    - **NAS Shows** — destination on the NAS (e.g. `\\nas\media\shows`)
 2. Settings are stored in `%AppData%\Lafm\settings.json`.
 
 ## Workflow
 
-### Movies
+### Movies / Documentaries
 
-1. Expand **Movies** in the tree and select a film folder.
+1. Expand **Movies** or **Documentaries** in the tree and select a film folder.
 2. Review the **suggested name** (`Title (year)`). Click token chips to exclude release info (1080p, WEBRip, etc.).
 3. Adjust **Year** if needed. A warning appears if year is missing; you can still apply.
 4. **Apply rename** — folder and video file (and matching `.srt`/`.nfo` sidecars) are renamed, then the next title in the folder is selected automatically.
 5. Select the folder and click **Copy to NAS**. Files are copied and size-verified. Local files are left in place.
 
-### Keyboard shortcuts (movies)
+### Keyboard shortcuts (movies / documentaries)
 
 | Key | Action |
 |-----|--------|
@@ -66,7 +68,14 @@ dotnet run --project src/Lafm.App/Lafm.App.csproj
 | **F2** | Edit suggested name |
 | **Ctrl+R** | Reset name from tokens |
 | **Ctrl+Z** | Undo last rename batch |
+| **F1** | Open keyboard shortcuts reference |
 | **Esc** (in name field) | Focus folder tree |
+
+Press **F1** or use **Shortcuts** in the toolbar for the full cheat sheet.
+
+### Activity log
+
+Renames, copies, subtitle downloads, folder operations, and undo actions are recorded in the **Activity log** (`Activity` in the toolbar or status bar). The log is stored at `%AppData%\Lafm\activity.jsonl` and can be searched and exported from the dialog.
 
 ### TV (season bulk)
 

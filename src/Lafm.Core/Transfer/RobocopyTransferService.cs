@@ -10,7 +10,8 @@ public sealed class RobocopyTransferService
     private Process? _activeRobocopyProcess;
 
     private const int RobocopyThreads = 8;
-    private const int ProgressPollMilliseconds = 1500;
+    private const int ProgressPollMilliseconds = 1000;
+    private const int FinalizePollMilliseconds = 300;
     private const double JobCopyPhaseEnd = 85;
     private const double JobVerifyPhaseStart = 85;
 
@@ -18,6 +19,7 @@ public sealed class RobocopyTransferService
     {
         public required string SourceFolder { get; init; }
         public required List<string> Files { get; init; }
+        public required Dictionary<string, long> SourceFileSizes { get; init; }
         public long BytesTotal { get; init; }
     }
 
@@ -148,11 +150,21 @@ public sealed class RobocopyTransferService
     private static TransferJobPlan CreateJobPlan(string sourceFolder, AppSettings settings)
     {
         var files = GetTransferFiles(sourceFolder, settings);
-        var bytesTotal = files.Sum(f => new FileInfo(f).Length);
+        var sourceFileSizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        long bytesTotal = 0;
+        foreach (var file in files)
+        {
+            var rel = Path.GetRelativePath(sourceFolder, file);
+            var length = new FileInfo(file).Length;
+            sourceFileSizes[rel] = length;
+            bytesTotal += length;
+        }
+
         return new TransferJobPlan
         {
             SourceFolder = sourceFolder,
             Files = files,
+            SourceFileSizes = sourceFileSizes,
             BytesTotal = bytesTotal
         };
     }
@@ -188,12 +200,12 @@ public sealed class RobocopyTransferService
         if (NasPathMapper.GetNasRoot(sourceFolder, settings) is null)
         {
             Report(progress, TransferPhase.Failed, 0, 0,
-                "Path is not under configured PC Movies or Series folder.",
+                "Path is not under configured PC Movies, Documentaries, or Series folder.",
                 currentFolderName: folderName, jobIndex: jobIndex, jobCount: jobCount,
                 jobTypeLabel: jobTypeLabel, batch: batch, batchBytesCompleted: batchBytesAtJobStart);
             results.Add(new TransferItemResult(
                 sourceFolder, string.Empty, false,
-                "Path is not under configured PC Movies or Series folder."));
+                "Path is not under configured PC Movies, Documentaries, or Series folder."));
             return results;
         }
 
@@ -239,6 +251,7 @@ public sealed class RobocopyTransferService
 
         var destBytesBefore = GetJobBytesOnDest(destFolder, sourceFolder, filesToTransfer);
         var alreadyComplete = destBytesBefore >= bytesTotal;
+        var sourceFileSizes = plan.SourceFileSizes;
 
         ReportJobPhase(
             alreadyComplete ? TransferPhase.Verifying : TransferPhase.Copying,
@@ -275,55 +288,27 @@ public sealed class RobocopyTransferService
             }
         }
 
-        for (var i = 0; i < filesToTransfer.Count; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var srcFile = filesToTransfer[i];
-            var fileName = Path.GetFileName(srcFile);
-            var rel = Path.GetRelativePath(sourceFolder, srcFile);
-            var destFile = Path.Combine(destFolder, rel);
-            var verifiedBytes = filesToTransfer.Take(i + 1).Sum(f => new FileInfo(f).Length);
-            var jobPercent = JobVerifyPhaseStart
-                + (i + 1) / (double)filesTotal * (100 - JobVerifyPhaseStart);
+        ReportJobPhase(TransferPhase.Verifying, JobVerifyPhaseStart,
+            $"\"{folderName}\" — verifying {filesTotal} file(s)...",
+            filesCompleted: 0,
+            jobBytesCompleted: bytesTotal);
 
-            ReportJobPhase(TransferPhase.Verifying, jobPercent,
-                $"\"{folderName}\" — checking file {i + 1} of {filesTotal} ({fileName})...",
-                currentFileName: fileName,
-                filesCompleted: i,
-                jobBytesCompleted: verifiedBytes);
+        cancellationToken.ThrowIfCancellationRequested();
+        var verifyResults = VerifyTransferredFiles(
+            sourceFolder,
+            destFolder,
+            filesToTransfer,
+            sourceFileSizes,
+            bytesTotal,
+            filesTotal,
+            startedAt,
+            stopwatch);
+        results.AddRange(verifyResults);
 
-            TransferItemResult item;
-
-            if (!File.Exists(destFile))
-            {
-                item = new TransferItemResult(srcFile, destFile, false, "File not found on NAS after copy.",
-                    bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
-                    CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
-                    BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
-            }
-            else
-            {
-                var srcLen = new FileInfo(srcFile).Length;
-                var destLen = new FileInfo(destFile).Length;
-                if (srcLen != destLen)
-                {
-                    item = new TransferItemResult(srcFile, destFile, false,
-                        $"Size mismatch (local {srcLen}, NAS {destLen}).",
-                        bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
-                        CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
-                        BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
-                }
-                else
-                {
-                    item = new TransferItemResult(srcFile, destFile, true, null,
-                        bytesTotal, filesTotal, startedAt, DateTime.UtcNow,
-                        CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed),
-                        BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed));
-                }
-            }
-
-            results.Add(item);
-        }
+        ReportJobPhase(TransferPhase.Verifying, 100,
+            $"\"{folderName}\" — verified {filesTotal} file(s).",
+            filesCompleted: filesTotal,
+            jobBytesCompleted: bytesTotal);
 
         return results;
     }
@@ -433,6 +418,82 @@ public sealed class RobocopyTransferService
         }
     }
 
+    internal static Dictionary<string, long> BuildDestFileIndex(string destFolder)
+    {
+        var index = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(destFolder))
+            return index;
+
+        foreach (var file in Directory.EnumerateFiles(destFolder, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(destFolder, file);
+            try { index[rel] = new FileInfo(file).Length; }
+            catch { /* ignore */ }
+        }
+
+        return index;
+    }
+
+    internal static long SumMatchedDestBytes(
+        string sourceFolder,
+        IReadOnlyList<string> sourceFiles,
+        IReadOnlyDictionary<string, long> destIndex)
+    {
+        long total = 0;
+        foreach (var srcFile in sourceFiles)
+        {
+            var rel = Path.GetRelativePath(sourceFolder, srcFile);
+            if (destIndex.TryGetValue(rel, out var length))
+                total += length;
+        }
+
+        return total;
+    }
+
+    internal static IReadOnlyList<TransferItemResult> VerifyTransferredFiles(
+        string sourceFolder,
+        string destFolder,
+        IReadOnlyList<string> filesToTransfer,
+        IReadOnlyDictionary<string, long> sourceFileSizes,
+        long bytesTotal,
+        int filesTotal,
+        DateTime startedAt,
+        Stopwatch stopwatch)
+    {
+        var destIndex = BuildDestFileIndex(destFolder);
+        var finishedAt = DateTime.UtcNow;
+        var averageSpeed = CalculateAverageMegabytesPerSecond(bytesTotal, stopwatch.Elapsed);
+        var diagnosticHint = BuildDiagnosticHint(bytesTotal, filesTotal, stopwatch.Elapsed);
+        var results = new List<TransferItemResult>(filesToTransfer.Count);
+
+        foreach (var srcFile in filesToTransfer)
+        {
+            var rel = Path.GetRelativePath(sourceFolder, srcFile);
+            var destFile = Path.Combine(destFolder, rel);
+            var srcLen = sourceFileSizes[rel];
+
+            if (!destIndex.TryGetValue(rel, out var destLen))
+            {
+                results.Add(new TransferItemResult(srcFile, destFile, false, "File not found on NAS after copy.",
+                    bytesTotal, filesTotal, startedAt, finishedAt, averageSpeed, diagnosticHint));
+                continue;
+            }
+
+            if (srcLen != destLen)
+            {
+                results.Add(new TransferItemResult(srcFile, destFile, false,
+                    $"Size mismatch (local {srcLen}, NAS {destLen}).",
+                    bytesTotal, filesTotal, startedAt, finishedAt, averageSpeed, diagnosticHint));
+                continue;
+            }
+
+            results.Add(new TransferItemResult(srcFile, destFile, true, null,
+                bytesTotal, filesTotal, startedAt, finishedAt, averageSpeed, diagnosticHint));
+        }
+
+        return results;
+    }
+
     private static async Task PollCopyProgressAsync(
         string destFolder,
         string sourceFolder,
@@ -451,11 +512,14 @@ public sealed class RobocopyTransferService
         CancellationToken cancellationToken)
     {
         var lastCopied = Math.Max(0L, destBytesBefore);
+        var pollDelayMilliseconds = ProgressPollMilliseconds;
+        var bytesComplete = false;
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(ProgressPollMilliseconds, cancellationToken).ConfigureAwait(false);
-            var copied = GetJobBytesOnDest(destFolder, sourceFolder, filesToTransfer);
+            await Task.Delay(pollDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+            var destIndex = BuildDestFileIndex(destFolder);
+            var copied = SumMatchedDestBytes(sourceFolder, filesToTransfer, destIndex);
             copied = Math.Max(destBytesBefore, Math.Min(bytesTotal, copied));
             var delta = copied - lastCopied;
             lastCopied = copied;
@@ -468,7 +532,8 @@ public sealed class RobocopyTransferService
                 : jobPercent;
             var dataPercent = (int)(jobRatio * 100);
             var speed = speedTracker.UpdateDelta(delta);
-            var bytesComplete = bytesTotal > 0 && copied >= bytesTotal;
+            bytesComplete = bytesTotal > 0 && copied >= bytesTotal;
+            pollDelayMilliseconds = bytesComplete ? FinalizePollMilliseconds : ProgressPollMilliseconds;
             var phase = bytesComplete ? TransferPhase.Finalizing : TransferPhase.Copying;
             var message = bytesComplete
                 ? $"\"{folderName}\" — waiting for NAS to finish writing ({TransferProgressInfo.FormatBytes(bytesTotal)})..."
@@ -490,19 +555,8 @@ public sealed class RobocopyTransferService
         string sourceFolder,
         IReadOnlyList<string> sourceFiles)
     {
-        long total = 0;
-        foreach (var srcFile in sourceFiles)
-        {
-            var rel = Path.GetRelativePath(sourceFolder, srcFile);
-            var destFile = Path.Combine(destFolder, rel);
-            if (!File.Exists(destFile))
-                continue;
-
-            try { total += new FileInfo(destFile).Length; }
-            catch { /* ignore */ }
-        }
-
-        return total;
+        var destIndex = BuildDestFileIndex(destFolder);
+        return SumMatchedDestBytes(sourceFolder, sourceFiles, destIndex);
     }
 
     private static void Report(

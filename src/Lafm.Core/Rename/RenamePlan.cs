@@ -24,6 +24,8 @@ public sealed class RenamePlan
 
     public bool HasConflicts => Conflicts.Count > 0 || Items.Any(i => i.Severity == RenamePlanSeverity.Conflict);
 
+    public bool HasApplicableRenames => Items.Any(i => i.Severity != RenamePlanSeverity.Conflict);
+
     public RenameBatch ToBatch() =>
         new()
         {

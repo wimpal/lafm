@@ -16,16 +16,20 @@ public class MediaItemDetectorTests : IDisposable
         _settings = new AppSettings
         {
             PcMoviesPath = Path.Combine(_root, "pc-movies"),
+            PcDocumentariesPath = Path.Combine(_root, "pc-docs"),
             PcSeriesPath = Path.Combine(_root, "pc-series"),
             NasMoviesPath = Path.Combine(_root, "nas-movies"),
+            NasDocumentariesPath = Path.Combine(_root, "nas-docs"),
             NasShowsPath = Path.Combine(_root, "nas-shows"),
             VideoExtensions = [".mkv"],
             SidecarExtensions = [".nfo"]
         };
 
         Directory.CreateDirectory(_settings.PcMoviesPath);
+        Directory.CreateDirectory(_settings.PcDocumentariesPath);
         Directory.CreateDirectory(_settings.PcSeriesPath);
         Directory.CreateDirectory(_settings.NasMoviesPath);
+        Directory.CreateDirectory(_settings.NasDocumentariesPath);
         Directory.CreateDirectory(_settings.NasShowsPath);
     }
 
@@ -43,6 +47,18 @@ public class MediaItemDetectorTests : IDisposable
         File.WriteAllText(Path.Combine(movie, "Inception (2010).mkv"), "x");
 
         var kind = MediaItemDetector.ClassifyPath(movie, _settings);
+
+        Assert.Equal(MediaSelectionKind.MovieFolder, kind);
+    }
+
+    [Fact]
+    public void ClassifyPath_documentary_folder_as_movie()
+    {
+        var documentary = Path.Combine(_settings.PcDocumentariesPath, "Free Solo (2018)");
+        Directory.CreateDirectory(documentary);
+        File.WriteAllText(Path.Combine(documentary, "Free Solo (2018).mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(documentary, _settings);
 
         Assert.Equal(MediaSelectionKind.MovieFolder, kind);
     }

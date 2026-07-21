@@ -69,8 +69,12 @@ public static partial class MediaItemDetector
     {
         if (TryNormalizeRoot(settings.PcMoviesPath, out var pc))
             yield return pc;
+        if (TryNormalizeRoot(settings.PcDocumentariesPath, out var pcDocs))
+            yield return pcDocs;
         if (TryNormalizeRoot(settings.NasMoviesPath, out var nas))
             yield return nas;
+        if (TryNormalizeRoot(settings.NasDocumentariesPath, out var nasDocs))
+            yield return nasDocs;
     }
 
     public static bool IsMoviesRoot(string path, AppSettings settings) =>

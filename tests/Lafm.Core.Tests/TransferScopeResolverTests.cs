@@ -17,12 +17,14 @@ public class TransferScopeResolverTests : IDisposable
         _settings = new AppSettings
         {
             PcMoviesPath = Path.Combine(_root, "movies"),
+            PcDocumentariesPath = Path.Combine(_root, "docs"),
             PcSeriesPath = Path.Combine(_root, "series"),
             VideoExtensions = [".mkv"],
             SidecarExtensions = [".nfo"]
         };
 
         Directory.CreateDirectory(_settings.PcMoviesPath);
+        Directory.CreateDirectory(_settings.PcDocumentariesPath);
         Directory.CreateDirectory(_settings.PcSeriesPath);
     }
 
@@ -44,6 +46,20 @@ public class TransferScopeResolverTests : IDisposable
         Assert.Equal(2, folders.Count);
         Assert.Contains(folders, f => f.EndsWith("Alpha (2020)", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(folders, f => f.EndsWith("Beta (2021)", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Documentaries_root_returns_all_documentary_child_folders()
+    {
+        CreateDocumentaryFolder("Free Solo (2018)");
+        CreateDocumentaryFolder("My Octopus Teacher (2020)");
+        Directory.CreateDirectory(Path.Combine(_settings.PcDocumentariesPath, "not-a-doc"));
+
+        var folders = TransferScopeResolver.ResolveFolders(_settings.PcDocumentariesPath, _settings);
+
+        Assert.Equal(2, folders.Count);
+        Assert.Contains(folders, f => f.EndsWith("Free Solo (2018)", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("My Octopus Teacher (2020)", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -172,6 +188,14 @@ public class TransferScopeResolverTests : IDisposable
     private string CreateMovieFolder(string name)
     {
         var path = Path.Combine(_settings.PcMoviesPath, name);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "video.mkv"), "x");
+        return path;
+    }
+
+    private string CreateDocumentaryFolder(string name)
+    {
+        var path = Path.Combine(_settings.PcDocumentariesPath, name);
         Directory.CreateDirectory(path);
         File.WriteAllText(Path.Combine(path, "video.mkv"), "x");
         return path;

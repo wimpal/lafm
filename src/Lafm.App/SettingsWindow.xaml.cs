@@ -25,8 +25,10 @@ public partial class SettingsWindow : Window
         Settings = current;
 
         PcMoviesBox.Text = current.PcMoviesPath;
+        PcDocumentariesBox.Text = current.PcDocumentariesPath;
         PcSeriesBox.Text = current.PcSeriesPath;
         NasMoviesBox.Text = current.NasMoviesPath;
+        NasDocumentariesBox.Text = current.NasDocumentariesPath;
         NasShowsBox.Text = current.NasShowsPath;
         SidecarBox.Text = string.Join(Environment.NewLine, current.SidecarExtensions);
         foreach (var entry in current.TokenBlacklist.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
@@ -103,8 +105,10 @@ public partial class SettingsWindow : Window
     }
 
     private void BrowsePcMovies(object sender, RoutedEventArgs e) => BrowseFolder(PcMoviesBox);
+    private void BrowsePcDocumentaries(object sender, RoutedEventArgs e) => BrowseFolder(PcDocumentariesBox);
     private void BrowsePcSeries(object sender, RoutedEventArgs e) => BrowseFolder(PcSeriesBox);
     private void BrowseNasMovies(object sender, RoutedEventArgs e) => BrowseFolder(NasMoviesBox);
+    private void BrowseNasDocumentaries(object sender, RoutedEventArgs e) => BrowseFolder(NasDocumentariesBox);
     private void BrowseNasShows(object sender, RoutedEventArgs e) => BrowseFolder(NasShowsBox);
 
     private static void BrowseFolder(System.Windows.Controls.TextBox box)
@@ -207,8 +211,10 @@ public partial class SettingsWindow : Window
         return new AppSettings
         {
             PcMoviesPath = PcMoviesBox.Text.Trim(),
+            PcDocumentariesPath = PcDocumentariesBox.Text.Trim(),
             PcSeriesPath = PcSeriesBox.Text.Trim(),
             NasMoviesPath = NasMoviesBox.Text.Trim(),
+            NasDocumentariesPath = NasDocumentariesBox.Text.Trim(),
             NasShowsPath = NasShowsBox.Text.Trim(),
             SidecarExtensions = SidecarBox.Text
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)

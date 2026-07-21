@@ -66,7 +66,24 @@ public class SubtitleSidecarLocatorTests : IDisposable
 
         var target = SubtitleSidecarLocator.BuildRelocateTargetPath(video, source);
 
-        Assert.Equal(Path.Combine(folder, "The Breakfast Club (1985).en.srt"), target);
+        Assert.Equal(Path.Combine(folder, "The Breakfast Club (1985).eng.srt"), target);
+    }
+
+    [Theory]
+    [InlineData("EN")]
+    [InlineData("en")]
+    [InlineData("ENG")]
+    [InlineData("eng")]
+    public void BuildRelocateTargetPath_preserves_language_code_suffix_from_filename(string languageCode)
+    {
+        var folder = Path.Combine(_root, "Movie (2020)");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        var source = Path.Combine(folder, "subs", $"subtitle.{languageCode}.srt");
+
+        var target = SubtitleSidecarLocator.BuildRelocateTargetPath(video, source);
+
+        Assert.Equal(Path.Combine(folder, $"Movie (2020).{languageCode}.srt"), target);
     }
 
     [Fact]
@@ -152,5 +169,80 @@ public class SubtitleSidecarLocatorTests : IDisposable
 
         Assert.False(File.Exists(source));
         Assert.True(File.Exists(Path.Combine(folder, "Movie (2020).srt")));
+    }
+
+    [Fact]
+    public void FindRelocateCandidatesForFolder_matches_generic_subs_in_per_episode_folders()
+    {
+        var season = Path.Combine(_root, "Show Season 01");
+        Directory.CreateDirectory(season);
+        var video1 = Path.Combine(season, "Show.S01E01.mkv");
+        var video2 = Path.Combine(season, "Show.S01E02.mkv");
+        File.WriteAllText(video1, "x");
+        File.WriteAllText(video2, "x");
+
+        var subs1 = Path.Combine(season, "subs", "Show.S01E01");
+        var subs2 = Path.Combine(season, "subs", "Show.S01E02");
+        Directory.CreateDirectory(subs1);
+        Directory.CreateDirectory(subs2);
+        var source1 = Path.Combine(subs1, "english.srt");
+        var source2 = Path.Combine(subs2, "english.srt");
+        File.WriteAllText(source1, "subs");
+        File.WriteAllText(source2, "subs");
+
+        var candidates = SubtitleSidecarLocator.FindRelocateCandidatesForFolder(season, _settings);
+
+        Assert.Equal(2, candidates.Count);
+        Assert.Contains(candidates, c =>
+            Rename.RenamePathOperations.PathsEqualIgnoreCase(c.VideoPath, video1)
+            && Rename.RenamePathOperations.PathsEqualIgnoreCase(c.SourcePath, source1)
+            && string.Equals(c.TargetPath, Path.Combine(season, "Show.S01E01.en.srt"), StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(candidates, c =>
+            Rename.RenamePathOperations.PathsEqualIgnoreCase(c.VideoPath, video2)
+            && Rename.RenamePathOperations.PathsEqualIgnoreCase(c.SourcePath, source2)
+            && string.Equals(c.TargetPath, Path.Combine(season, "Show.S01E02.en.srt"), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void BuildPlanForFolder_handles_per_episode_subfolders_with_generic_names()
+    {
+        var season = Path.Combine(_root, "Show Season 01");
+        Directory.CreateDirectory(season);
+        var video1 = Path.Combine(season, "Show.S01E01.mkv");
+        var video2 = Path.Combine(season, "Show.S01E02.mkv");
+        File.WriteAllText(video1, "x");
+        File.WriteAllText(video2, "x");
+
+        var subs1 = Path.Combine(season, "subs", "Show.S01E01");
+        var subs2 = Path.Combine(season, "subs", "Show.S01E02");
+        Directory.CreateDirectory(subs1);
+        Directory.CreateDirectory(subs2);
+        File.WriteAllText(Path.Combine(subs1, "english.srt"), "subs");
+        File.WriteAllText(Path.Combine(subs2, "english.srt"), "subs");
+
+        var service = new SubtitleRelocateService();
+        var plan = service.BuildPlanForFolder(season, _settings);
+
+        Assert.Equal(2, plan.Items.Count);
+        Assert.All(plan.Items, item =>
+            Assert.EndsWith(".en.srt", item.NewFullPath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void FindRelocateCandidatesForFolder_leaves_flat_generic_subs_unmatched_for_multi_episode_season()
+    {
+        var season = Path.Combine(_root, "Show Season 01");
+        var subs = Path.Combine(season, "subs");
+        Directory.CreateDirectory(subs);
+        File.WriteAllText(Path.Combine(season, "Show.S01E01.mkv"), "x");
+        File.WriteAllText(Path.Combine(season, "Show.S01E02.mkv"), "x");
+        File.WriteAllText(Path.Combine(subs, "english.srt"), "subs");
+        File.WriteAllText(Path.Combine(subs, "german.srt"), "subs");
+
+        var candidates = SubtitleSidecarLocator.FindRelocateCandidatesForFolder(season, _settings);
+        var unassigned = SubtitleSidecarLocator.CountUnassignedMisplacedSubtitles(season, _settings);
+
+        Assert.Empty(candidates);
+        Assert.Equal(2, unassigned);
     }
 }

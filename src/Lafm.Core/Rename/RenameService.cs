@@ -182,21 +182,34 @@ public sealed class RenameService
                 var newVideoPath = Path.Combine(movieFolderPath, movie.TargetFileName);
 
                 if (Directory.Exists(movieFolderPath))
+                {
                     AddConflict(plan, movie.SourcePath, newVideoPath, $"Target folder already exists: {folderName}");
+                }
                 else if (File.Exists(newVideoPath) && !RenamePathOperations.PathsEqualIgnoreCase(movie.SourcePath, newVideoPath))
+                {
                     AddConflict(plan, movie.SourcePath, newVideoPath, $"Target already exists: {movie.TargetFileName}");
-
-                foreach (var pair in RenameEpisodeFiles(movie.SourcePath, movie.TargetFileName, settings, movieFolderPath))
-                    AddInfo(plan, pair);
+                }
+                else
+                {
+                    foreach (var pair in RenameEpisodeFiles(movie.SourcePath, movie.TargetFileName, settings, movieFolderPath))
+                        AddInfo(plan, pair);
+                }
             }
             else
             {
                 var newPath = Path.Combine(dir, movie.TargetFileName);
+                var hasConflict = false;
                 if (File.Exists(newPath) && !RenamePathOperations.PathsEqualIgnoreCase(movie.SourcePath, newPath))
+                {
                     AddConflict(plan, movie.SourcePath, newPath, $"Target already exists: {movie.TargetFileName}");
+                    hasConflict = true;
+                }
 
-                foreach (var pair in RenameEpisodeFiles(movie.SourcePath, movie.TargetFileName, settings))
-                    AddInfo(plan, pair);
+                if (!hasConflict)
+                {
+                    foreach (var pair in RenameEpisodeFiles(movie.SourcePath, movie.TargetFileName, settings))
+                        AddInfo(plan, pair);
+                }
             }
         }
 
@@ -243,11 +256,18 @@ public sealed class RenameService
 
             var dir = Path.GetDirectoryName(ep.SourcePath)!;
             var newPath = Path.Combine(dir, ep.TargetFileName);
+            var hasConflict = false;
             if (File.Exists(newPath) && !RenamePathOperations.PathsEqualIgnoreCase(ep.SourcePath, newPath))
+            {
                 AddConflict(plan, ep.SourcePath, newPath, $"Target already exists: {ep.TargetFileName}");
+                hasConflict = true;
+            }
 
-            foreach (var pair in RenameEpisodeFiles(ep.SourcePath, ep.TargetFileName, settings))
-                AddInfo(plan, pair);
+            if (!hasConflict)
+            {
+                foreach (var pair in RenameEpisodeFiles(ep.SourcePath, ep.TargetFileName, settings))
+                    AddInfo(plan, pair);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(newSeasonFolderName))
@@ -272,14 +292,25 @@ public sealed class RenameService
 
     public RenameResult ExecutePlan(RenamePlan plan)
     {
-        if (plan.HasConflicts)
-            return Fail(string.Join(Environment.NewLine, plan.Conflicts));
+        var batch = plan.ToBatch();
+        if (batch.Pairs.Count == 0)
+        {
+            if (plan.HasConflicts)
+                return Fail(FormatConflictMessages(plan));
+
+            return new RenameResult { Success = true, Batch = batch };
+        }
 
         try
         {
-            var batch = plan.ToBatch();
             ExecutePairs(batch.Pairs);
-            return new RenameResult { Success = true, Batch = batch };
+            var skipped = FormatConflictMessages(plan);
+            return new RenameResult
+            {
+                Success = true,
+                Batch = batch,
+                ErrorMessage = string.IsNullOrWhiteSpace(skipped) ? null : skipped
+            };
         }
         catch (Exception ex)
         {
@@ -392,6 +423,15 @@ public sealed class RenameService
             Message = message
         });
     }
+
+    private static string FormatConflictMessages(RenamePlan plan) =>
+        string.Join(Environment.NewLine,
+            plan.Conflicts
+                .Concat(plan.Items
+                    .Where(i => i.Severity == RenamePlanSeverity.Conflict)
+                    .Select(i => i.Message))
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase));
 
     private static RenameResult Fail(string message) =>
         new() { Success = false, ErrorMessage = message };

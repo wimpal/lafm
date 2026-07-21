@@ -8,10 +8,14 @@ public static class NasPathMapper
     {
         var full = Path.GetFullPath(sourceFolder);
         var moviesPc = Normalize(settings.PcMoviesPath);
+        var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && full.StartsWith(moviesPc, StringComparison.OrdinalIgnoreCase))
             return (Normalize(settings.NasMoviesPath), Path.GetRelativePath(moviesPc, full));
+
+        if (!string.IsNullOrEmpty(documentariesPc) && full.StartsWith(documentariesPc, StringComparison.OrdinalIgnoreCase))
+            return (Normalize(settings.NasDocumentariesPath), Path.GetRelativePath(documentariesPc, full));
 
         if (!string.IsNullOrEmpty(seriesPc) && full.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase))
             return (Normalize(settings.NasShowsPath), Path.GetRelativePath(seriesPc, full));

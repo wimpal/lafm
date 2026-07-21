@@ -16,15 +16,19 @@ public sealed class NasPathMapperTests : IDisposable
         _settings = new AppSettings
         {
             PcMoviesPath = Path.Combine(_root, "pc-movies"),
+            PcDocumentariesPath = Path.Combine(_root, "pc-docs"),
             PcSeriesPath = Path.Combine(_root, "pc-series"),
             NasMoviesPath = Path.Combine(_root, "nas-movies"),
+            NasDocumentariesPath = Path.Combine(_root, "nas-docs"),
             NasShowsPath = Path.Combine(_root, "nas-shows"),
             VideoExtensions = [".mkv"]
         };
 
         Directory.CreateDirectory(_settings.PcMoviesPath);
+        Directory.CreateDirectory(_settings.PcDocumentariesPath);
         Directory.CreateDirectory(_settings.PcSeriesPath);
         Directory.CreateDirectory(_settings.NasMoviesPath);
+        Directory.CreateDirectory(_settings.NasDocumentariesPath);
         Directory.CreateDirectory(_settings.NasShowsPath);
     }
 
@@ -56,6 +60,17 @@ public sealed class NasPathMapperTests : IDisposable
         var dest = NasPathMapper.ResolveNasDestinationFolder(movie, _settings, collection);
 
         Assert.Equal(Path.Combine(collection, "Harry Potter 8 (2011)"), dest);
+    }
+
+    [Fact]
+    public void Default_documentary_maps_to_matching_nas_relative_path()
+    {
+        var documentary = Path.Combine(_settings.PcDocumentariesPath, "Planet Earth (2006)");
+        Directory.CreateDirectory(documentary);
+
+        var dest = NasPathMapper.GetDefaultNasDestinationFolder(documentary, _settings);
+
+        Assert.Equal(Path.Combine(_settings.NasDocumentariesPath, "Planet Earth (2006)"), dest);
     }
 
     [Fact]

@@ -241,4 +241,98 @@ public sealed class RenameServiceTests : IDisposable
         Assert.False(File.Exists(videoTwo));
     }
 
+    [Fact]
+    public void Season_rename_continues_when_some_episodes_already_match_target_name()
+    {
+        var seriesRoot = Path.Combine(_root, "series");
+        _settings.PcSeriesPath = seriesRoot;
+        var season = Path.Combine(seriesRoot, "Atlanta (2016)", "Season 1");
+        Directory.CreateDirectory(season);
+
+        var ep1 = Path.Combine(season, "Atlanta - s01e01 - The Big Bang.mkv");
+        var ep2 = Path.Combine(season, "Atlanta.S01E02.mkv");
+        File.WriteAllText(ep1, "ep1");
+        File.WriteAllText(ep2, "ep2");
+
+        var plan = _service.PlanSeasonRename(season, null,
+        [
+            new SeasonEpisodeRename(ep1, "Atlanta - s01e01 - The Big Bang.mkv"),
+            new SeasonEpisodeRename(ep2, "Atlanta - s01e02 - Streets on Lock.mkv")
+        ], _settings);
+
+        Assert.False(plan.HasConflicts);
+        Assert.Single(plan.Items);
+
+        var result = _service.ExecutePlan(plan);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(File.Exists(ep1));
+        Assert.True(File.Exists(Path.Combine(season, "Atlanta - s01e02 - Streets on Lock.mkv")));
+        Assert.False(File.Exists(ep2));
+    }
+
+    [Fact]
+    public void Season_rename_skips_conflicts_and_applies_remaining_episodes()
+    {
+        var seriesRoot = Path.Combine(_root, "series");
+        _settings.PcSeriesPath = seriesRoot;
+        var season = Path.Combine(seriesRoot, "Atlanta (2016)", "Season 1");
+        Directory.CreateDirectory(season);
+
+        var ep1Existing = Path.Combine(season, "Atlanta - s01e01 - The Big Bang.mkv");
+        var ep1Old = Path.Combine(season, "Atlanta.S01E01.mkv");
+        var ep2Old = Path.Combine(season, "Atlanta.S01E02.mkv");
+        var ep3Old = Path.Combine(season, "Atlanta.S01E03.mkv");
+        File.WriteAllText(ep1Existing, "ep1-existing");
+        File.WriteAllText(ep1Old, "ep1-old");
+        File.WriteAllText(ep2Old, "ep2");
+        File.WriteAllText(ep3Old, "ep3");
+
+        var plan = _service.PlanSeasonRename(season, null,
+        [
+            new SeasonEpisodeRename(ep1Old, "Atlanta - s01e01 - The Big Bang.mkv"),
+            new SeasonEpisodeRename(ep2Old, "Atlanta - s01e02 - Streets on Lock.mkv"),
+            new SeasonEpisodeRename(ep3Old, "Atlanta - s01e03 - Power Trip.mkv")
+        ], _settings);
+
+        Assert.True(plan.HasConflicts);
+        Assert.True(plan.HasApplicableRenames);
+        Assert.Equal(2, plan.ToBatch().Pairs.Count);
+
+        var result = _service.ExecutePlan(plan);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Contains("Target already exists", result.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(ep1Existing));
+        Assert.True(File.Exists(Path.Combine(season, "Atlanta - s01e02 - Streets on Lock.mkv")));
+        Assert.True(File.Exists(Path.Combine(season, "Atlanta - s01e03 - Power Trip.mkv")));
+        Assert.True(File.Exists(ep1Old));
+    }
+
+    [Fact]
+    public void ExecutePlan_fails_when_only_conflicts_exist()
+    {
+        var seriesRoot = Path.Combine(_root, "series");
+        _settings.PcSeriesPath = seriesRoot;
+        var season = Path.Combine(seriesRoot, "Atlanta (2016)", "Season 1");
+        Directory.CreateDirectory(season);
+
+        var ep1Existing = Path.Combine(season, "Atlanta - s01e01 - The Big Bang.mkv");
+        var ep1Old = Path.Combine(season, "Atlanta.S01E01.mkv");
+        File.WriteAllText(ep1Existing, "ep1-existing");
+        File.WriteAllText(ep1Old, "ep1-old");
+
+        var plan = _service.PlanSeasonRename(season, null,
+        [
+            new SeasonEpisodeRename(ep1Old, "Atlanta - s01e01 - The Big Bang.mkv")
+        ], _settings);
+
+        Assert.True(plan.HasConflicts);
+        Assert.False(plan.HasApplicableRenames);
+
+        var result = _service.ExecutePlan(plan);
+
+        Assert.False(result.Success);
+        Assert.Contains("Target already exists", result.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
 }

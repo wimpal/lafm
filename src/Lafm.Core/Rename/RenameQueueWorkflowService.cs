@@ -20,6 +20,12 @@ public sealed class RenameQueueWorkflowService
             return BuildCollectionPlan(item);
         }
 
+        if (kind == MediaSelectionKind.None
+            && MediaItemDetector.IsMovieContainerFolder(item.SourcePath, settings))
+        {
+            return _renameWorkflow.PlanShowFolderRename(item.SourcePath, item.ProposedName);
+        }
+
         return kind switch
         {
             MediaSelectionKind.MovieFolder => _renameWorkflow.PlanMovieRename(item.SourcePath, item.ProposedName, settings),
@@ -52,7 +58,7 @@ public sealed class RenameQueueWorkflowService
             var plan = BuildPlanForQueueItem(item, settings);
             item.PlannedItems = plan.Items;
 
-            if (plan.HasConflicts)
+            if (!plan.HasApplicableRenames)
             {
                 item.Status = QueueItemStatus.Failed;
                 result.FailedCount++;

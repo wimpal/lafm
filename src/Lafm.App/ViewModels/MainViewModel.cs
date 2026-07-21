@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
+using Lafm.Core.Activity;
 using Lafm.Core.Media;
 using Lafm.Core.Naming;
 using Lafm.Core.Parsing;
@@ -25,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly RobocopyTransferService _transferService = new();
     private readonly FolderTreeService _treeService = new();
     private readonly AppStateStore _stateStore = new();
+    private readonly ActivityLogService _activityLogService = new();
     private readonly NasComparisonService _nasComparisonService = new();
     private readonly MediaFolderHealthService _folderHealthService = new();
     private readonly FolderOperationService _folderOperationService = new();
@@ -32,6 +34,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SessionStateCoordinator _sessionCoordinator = new();
     private readonly RenameWorkflowCoordinator _renameCoordinator = new();
     private readonly SubtitleWorkflowCoordinator _subtitleCoordinator = new();
+    private readonly FolderCleanupService _folderCleanupService = new();
     private readonly TransferWorkflowCoordinator _transferCoordinator;
     private readonly DispatcherTimer _scheduleTimer = new();
 
@@ -107,6 +110,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showFolderRenamePanel;
+
+    [ObservableProperty]
+    private bool _showContainerCleanupPanel;
 
     [ObservableProperty]
     private bool _showFolderFilesPanel;
@@ -236,6 +242,7 @@ public sealed partial class MainViewModel : ObservableObject
         _transferCoordinator = new TransferWorkflowCoordinator(_transferService);
         _sessionState = _stateStore.Load();
         RestoreSessionState();
+        _activityLogService.MigrateFromCopyHistoryIfNeeded(_sessionState.CopyHistory);
         LoadSettingsAndTree();
         _scheduleTimer.Interval = TimeSpan.FromSeconds(30);
         _scheduleTimer.Tick += async (_, _) => await RunScheduledCopyIfDueAsync();
@@ -337,23 +344,49 @@ public sealed partial class MainViewModel : ObservableObject
         RenameQueueSummary = pending > 0 ? $"Rename queue: {pending} pending" : string.Empty;
     }
 
+    private void LogActivity(
+        ActivityCategory category,
+        ActivityLevel level,
+        string message,
+        string? detail = null,
+        string? path = null,
+        bool updateStatus = true)
+    {
+        _activityLogService.Append(new ActivityLogEntry
+        {
+            Timestamp = DateTime.UtcNow,
+            Category = category,
+            Level = level,
+            Message = message,
+            Detail = detail,
+            Path = path
+        });
+
+        if (updateStatus)
+            StatusMessage = message;
+    }
+
     private void LoadSettingsAndTree()
     {
         _settings = _settingsStore.Load();
-        BuildTreeRoots(PcTreeRoots, _settings.PcMoviesPath, _settings.PcSeriesPath);
-        BuildTreeRoots(NasTreeRoots, _settings.NasMoviesPath, _settings.NasShowsPath);
+        BuildTreeRoots(PcTreeRoots, _settings.PcMoviesPath, _settings.PcDocumentariesPath, _settings.PcSeriesPath);
+        BuildTreeRoots(NasTreeRoots, _settings.NasMoviesPath, _settings.NasDocumentariesPath, _settings.NasShowsPath);
         UpdateStatusForActiveLibrary();
     }
 
     private static void BuildTreeRoots(
         ObservableCollection<FolderTreeNodeViewModel> roots,
         string moviesPath,
+        string documentariesPath,
         string seriesPath)
     {
         roots.Clear();
 
         if (!string.IsNullOrWhiteSpace(moviesPath))
             roots.Add(new FolderTreeNodeViewModel("Movies", moviesPath, true));
+
+        if (!string.IsNullOrWhiteSpace(documentariesPath))
+            roots.Add(new FolderTreeNodeViewModel("Documentaries", documentariesPath, true));
 
         if (!string.IsNullOrWhiteSpace(seriesPath))
             roots.Add(new FolderTreeNodeViewModel("Series", seriesPath, true));
@@ -374,12 +407,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (activeRoots.Count == 0)
         {
             StatusMessage = ActiveLibrarySource == MediaLibrarySource.Pc
-                ? "Set PC Movies and Series paths in Settings."
-                : "Set NAS Movies and Shows paths in Settings.";
+                ? "Set PC Movies, Documentaries, and Series paths in Settings."
+                : "Set NAS Movies, Documentaries, and Shows paths in Settings.";
             return;
         }
 
-        StatusMessage = "Keyboard: Ctrl+Enter apply & next · ↑/↓ prev/next folder · Space toggle token · 1-9 token · B blacklist · Ctrl+Z undo";
+        StatusMessage = "Keyboard: Ctrl+Enter apply & next · ↑/↓ prev/next folder · Space toggle token · 1-9 token · B blacklist · Ctrl+Z undo · F1 shortcuts";
     }
 
     partial void OnActiveLibrarySourceChanged(MediaLibrarySource value)
@@ -405,6 +438,7 @@ public sealed partial class MainViewModel : ObservableObject
         ShowSeriesPanel = false;
         ShowSeasonPanel = false;
         ShowCollectionPanel = false;
+        ShowContainerCleanupPanel = false;
         ShowFolderRenamePanel = false;
         ShowFolderFilesPanel = false;
         FolderFiles.Clear();
@@ -673,6 +707,7 @@ public sealed partial class MainViewModel : ObservableObject
         var treeNode = FindTreeNodeByPath(path);
         MediaSelectionKind kind;
         var isCollection = false;
+        var isContainer = false;
 
         if (treeNode?.SelectionKind is MediaSelectionKind cachedKind && cachedKind != MediaSelectionKind.None)
         {
@@ -692,7 +727,9 @@ public sealed partial class MainViewModel : ObservableObject
                 var detected = MediaItemDetector.ClassifyPath(path, _settings);
                 var collection = detected == MediaSelectionKind.MovieFolder
                     && MediaItemDetector.IsMovieCollectionFolder(path, _settings);
-                return (detected, collection);
+                var container = detected == MediaSelectionKind.None
+                    && MediaItemDetector.IsMovieContainerFolder(path, _settings);
+                return (detected, collection, container);
             }).ConfigureAwait(true);
 
             if (generation != _folderDetailLoadGeneration)
@@ -700,15 +737,25 @@ public sealed partial class MainViewModel : ObservableObject
 
             kind = classified.detected;
             isCollection = classified.collection;
+            isContainer = classified.container;
+        }
+
+        if (!isContainer && kind == MediaSelectionKind.None)
+        {
+            isContainer = await Task.Run(() =>
+                MediaItemDetector.IsMovieContainerFolder(path, _settings)).ConfigureAwait(true);
+            if (generation != _folderDetailLoadGeneration)
+                return;
         }
 
         _selectionKind = kind;
 
         ShowMoviePanel = kind == MediaSelectionKind.MovieFolder && !isCollection;
         ShowCollectionPanel = isCollection;
+        ShowContainerCleanupPanel = isContainer && !isCollection;
         ShowSeriesPanel = kind == MediaSelectionKind.ShowFolder;
         ShowSeasonPanel = kind == MediaSelectionKind.SeasonFolder;
-        ShowFolderRenamePanel = ShowMoviePanel || ShowSeriesPanel;
+        ShowFolderRenamePanel = ShowMoviePanel || ShowSeriesPanel || ShowContainerCleanupPanel;
 
         if (ShowCollectionPanel)
             await LoadMovieCollectionAsync(path, generation).ConfigureAwait(true);
@@ -718,6 +765,8 @@ public sealed partial class MainViewModel : ObservableObject
             LoadShowFolder(path);
         else if (ShowSeasonPanel)
             await LoadSeasonAsync(path, generation).ConfigureAwait(true);
+        else if (ShowContainerCleanupPanel)
+            LoadContainerFolder(path);
         else
             ClearDetailContent();
 
@@ -811,6 +860,12 @@ public sealed partial class MainViewModel : ObservableObject
             await ReloadCurrentFolderDetailAsync().ConfigureAwait(true);
 
         StatusMessage = $"Deleted {result.DeletedCount} {plan.Extension} file(s)";
+        LogActivity(
+            ActivityCategory.Folder,
+            ActivityLevel.Info,
+            $"Deleted {result.DeletedCount} {plan.Extension} file(s)",
+            path: _selectedFolderPath,
+            updateStatus: false);
     }
 
     private bool IsVideoExtension(string extension)
@@ -858,6 +913,18 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void LoadShowFolder(string folderPath)
     {
+        LoadFolderNameTokens(folderPath, $"Series: {Path.GetFileName(folderPath)}");
+    }
+
+    private void LoadContainerFolder(string folderPath)
+    {
+        LoadFolderNameTokens(
+            folderPath,
+            $"Collection container — rename folder or use Clean up folder: {Path.GetFileName(folderPath)}");
+    }
+
+    private void LoadFolderNameTokens(string folderPath, string statusMessage)
+    {
         MovieTokens.Clear();
         EpisodeRows.Clear();
         LoadNasDestinations(folderPath);
@@ -876,7 +943,7 @@ public sealed partial class MainViewModel : ObservableObject
         MissingSubtitlesWarning = false;
         MisplacedSubtitlesWarning = false;
         MissingSubtitlesIgnored = SubtitleIgnoreService.IsPathIgnored(folderPath, _settings);
-        StatusMessage = $"Series: {stem}";
+        StatusMessage = statusMessage;
     }
 
     private async Task LoadMovieAsync(string folderPath, int generation)
@@ -1278,6 +1345,12 @@ public sealed partial class MainViewModel : ObservableObject
             return true;
         }
 
+        if (!string.IsNullOrEmpty(_settings.PcDocumentariesPath)
+            && string.Equals(normalized, NormalizeFolderKey(_settings.PcDocumentariesPath), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         if (!string.IsNullOrEmpty(_settings.PcSeriesPath)
             && string.Equals(normalized, NormalizeFolderKey(_settings.PcSeriesPath), StringComparison.OrdinalIgnoreCase))
         {
@@ -1285,6 +1358,44 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         return false;
+    }
+
+    public bool IsPcMoviesSyntheticRoot(FolderTreeNodeViewModel node) =>
+        node.IsSyntheticRoot
+        && !string.IsNullOrEmpty(_settings.PcMoviesPath)
+        && string.Equals(
+            NormalizeFolderKey(node.FullPath),
+            NormalizeFolderKey(_settings.PcMoviesPath),
+            StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPcDocumentariesSyntheticRoot(FolderTreeNodeViewModel node) =>
+        node.IsSyntheticRoot
+        && !string.IsNullOrEmpty(_settings.PcDocumentariesPath)
+        && string.Equals(
+            NormalizeFolderKey(node.FullPath),
+            NormalizeFolderKey(_settings.PcDocumentariesPath),
+            StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPcSeriesSyntheticRoot(FolderTreeNodeViewModel node) =>
+        node.IsSyntheticRoot
+        && !string.IsNullOrEmpty(_settings.PcSeriesPath)
+        && string.Equals(
+            NormalizeFolderKey(node.FullPath),
+            NormalizeFolderKey(_settings.PcSeriesPath),
+            StringComparison.OrdinalIgnoreCase);
+
+    public int CountCopiedCandidatesUnderRoot(string rootPath) =>
+        GetCopiedCandidatesUnderRoot(rootPath).Count;
+
+    private List<string> GetCopiedCandidatesUnderRoot(string rootPath) =>
+        ListCopyCandidates(rootPath)
+            .Where(IsCopiedToNas)
+            .ToList();
+
+    private bool IsCopiedToNas(string path)
+    {
+        _nasParentOverrides.TryGetValue(NormalizeFolderKey(path), out var nasParent);
+        return _nasComparisonService.Compare(path, _settings, nasParent).Status == NasComparisonStatus.Complete;
     }
 
     private bool IsStagedForCopyCandidate(string candidatePath)
@@ -1581,7 +1692,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsStore.Save(_settings);
         ApplyBlacklistEverywhere();
 
-        if (ShowMoviePanel || ShowSeriesPanel)
+        if (ShowFolderRenamePanel)
             RefreshMoviePreview();
         else if (ShowSeasonPanel)
             SyncSeasonFromMovieTokens();
@@ -1604,7 +1715,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsStore.Save(_settings);
         ApplyBlacklistEverywhere();
 
-        if (ShowMoviePanel || ShowSeriesPanel)
+        if (ShowFolderRenamePanel)
             RefreshMoviePreview();
         else if (ShowSeasonPanel)
             SyncSeasonFromMovieTokens();
@@ -1619,7 +1730,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (token is null) return;
         token.IsExcluded = !token.IsExcluded;
-        if (ShowMoviePanel || ShowSeriesPanel)
+        if (ShowFolderRenamePanel)
             RefreshMoviePreview();
         else if (ShowSeasonPanel)
             SyncSeasonFromMovieTokens();
@@ -1845,11 +1956,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_selectedFolderPath is null || !ShowMoviePanel)
             return;
 
-        var video = MediaItemDetector.GetPrimaryVideoFile(_selectedFolderPath, _settings);
-        if (video is null)
-            return;
-
-        RunRelocateMisplacedSubtitlesFlow(video, RefreshSubtitleStateAfterRelocate);
+        RunCleanUpFolderFlow(_selectedFolderPath);
     }
 
     [RelayCommand]
@@ -1858,10 +1965,16 @@ public sealed partial class MainViewModel : ObservableObject
         if (_selectedFolderPath is null)
             return;
 
-        if (!ShowCollectionPanel && !ShowSeasonPanel && !ShowMoviePanel)
+        if (!ShowCollectionPanel && !ShowSeasonPanel && !ShowMoviePanel && !ShowContainerCleanupPanel)
             return;
 
-        RunRelocateMisplacedSubtitlesForFolderFlow(_selectedFolderPath);
+        if (ShowSeasonPanel)
+        {
+            RunRelocateMisplacedSubtitlesForFolderFlow(_selectedFolderPath);
+            return;
+        }
+
+        RunCleanUpFolderFlow(_selectedFolderPath);
     }
 
     [RelayCommand]
@@ -1888,6 +2001,51 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
+    private void RunCleanUpFolderFlow(string folderPath)
+    {
+        var scope = _folderCleanupService.ResolveScope(folderPath, _settings);
+        var plan = _folderCleanupService.BuildPlan(scope, _settings);
+        if (plan.Items.Count == 0)
+        {
+            var message = scope.VideoPaths.Count == 0
+                ? "No movie videos were found to organize in this folder."
+                : "This folder is already organized — no changes needed.";
+            MessageBox.Show(message, "Clean up folder", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (!ConfirmRenamePlan(plan))
+            return;
+
+        try
+        {
+            var result = _folderCleanupService.Execute(plan, scope);
+            if (!result.Success)
+            {
+                MessageBox.Show(result.ErrorMessage, "Clean up folder", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                MessageBox.Show(result.ErrorMessage, "Clean up folder partially applied", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
+            RefreshSubtitleStateForFolder(scope.CleanupRoot);
+            RefreshFolderTree();
+            NavigateToMediaFolder(scope.CleanupRoot);
+            LogActivity(
+                ActivityCategory.Subtitle,
+                ActivityLevel.Info,
+                $"Cleaned up folder {Path.GetFileName(scope.CleanupRoot)} ({plan.Items.Count} item(s)).",
+                path: scope.CleanupRoot);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Clean up folder", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void RunRelocateMisplacedSubtitlesForFolderFlow(string folderPath)
     {
         var plan = _subtitleCoordinator.RelocateService.BuildPlanForFolder(folderPath, _settings);
@@ -1908,7 +2066,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _subtitleCoordinator.RelocateService.Execute(plan);
             RefreshSubtitleStateForFolder(folderPath);
-            StatusMessage = $"Moved and renamed {plan.Items.Count} subtitle file(s) in {Path.GetFileName(folderPath)}.";
+            LogActivity(
+                ActivityCategory.Subtitle,
+                ActivityLevel.Info,
+                $"Moved and renamed {plan.Items.Count} subtitle file(s) in {Path.GetFileName(folderPath)}.",
+                path: folderPath);
         }
         catch (Exception ex)
         {
@@ -1929,6 +2091,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             foreach (var row in MovieFileRows)
                 _ = RefreshSubtitleStateAfterRelocateAsync(row.SourcePath);
+        }
+
+        if (ShowContainerCleanupPanel
+            && string.Equals(_selectedFolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshSelectedNodeQuality();
         }
 
         if (ShowSeasonPanel && string.Equals(_selectedFolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
@@ -1960,7 +2128,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _subtitleCoordinator.RelocateService.Execute(plan);
             onSuccess?.Invoke(videoPath);
-            StatusMessage = $"Moved {plan.Items.Count} subtitle file(s) next to {Path.GetFileName(videoPath)}.";
+            LogActivity(
+                ActivityCategory.Subtitle,
+                ActivityLevel.Info,
+                $"Moved {plan.Items.Count} subtitle file(s) next to {Path.GetFileName(videoPath)}.",
+                path: videoPath);
         }
         catch (Exception ex)
         {
@@ -2058,23 +2230,23 @@ public sealed partial class MainViewModel : ObservableObject
 
             if (!download.Success)
             {
-                StatusMessage = download.Message;
+                LogActivity(ActivityCategory.Subtitle, ActivityLevel.Warning, download.Message, path: context.VideoPath);
                 MessageBox.Show(download.Message, "Subtitle download", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             onSuccess();
             RefreshSelectedNodeQuality();
-            StatusMessage = download.Message;
+            LogActivity(ActivityCategory.Subtitle, ActivityLevel.Info, download.Message, path: context.VideoPath);
         }
         catch (OpenSubtitlesException ex)
         {
-            StatusMessage = ex.Message;
+            LogActivity(ActivityCategory.Subtitle, ActivityLevel.Warning, ex.Message, path: context.VideoPath);
             MessageBox.Show(ex.Message, "OpenSubtitles", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         catch (Exception ex)
         {
-            StatusMessage = ex.Message;
+            LogActivity(ActivityCategory.Subtitle, ActivityLevel.Error, ex.Message, path: context.VideoPath);
             MessageBox.Show(ex.Message, "Subtitle download", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
@@ -2218,7 +2390,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ApplyMovie()
     {
-        if (ShowSeriesPanel)
+        if (ShowSeriesPanel || ShowContainerCleanupPanel)
             ApplyShowFolderInternal(advanceToNext: true);
         else if (ShowCollectionPanel)
             AdvanceCollectionMovie();
@@ -2231,7 +2403,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (ShowMoviePanel)
             ApplyMovieInternal(advanceToNext: true);
-        else if (ShowSeriesPanel)
+        else if (ShowSeriesPanel || ShowContainerCleanupPanel)
             ApplyShowFolderInternal(advanceToNext: true);
         else if (ShowCollectionPanel)
             AdvanceCollectionMovie();
@@ -2300,18 +2472,20 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool ConfirmRenamePlan(RenamePlan plan)
     {
-        if (plan.HasConflicts)
-        {
-            var dlg = new RenamePreviewDialog(plan)
-            {
-                Owner = Application.Current.MainWindow
-            };
-            dlg.ShowDialog();
-            return false;
-        }
-
         if (plan.Items.Count == 0)
+        {
+            if (plan.HasConflicts)
+            {
+                MessageBox.Show(
+                    string.Join(Environment.NewLine, plan.Conflicts),
+                    "Rename blocked",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return false;
+            }
+
             return true;
+        }
 
         return new RenamePreviewDialog(plan)
         {
@@ -2392,7 +2566,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (!result.Success)
         {
             MessageBox.Show(result.ErrorMessage, "Rename failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Error, "Movie rename failed", result.ErrorMessage, oldPath, updateStatus: false);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            MessageBox.Show(result.ErrorMessage, "Rename partially applied", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         if (result.Batch is not null)
@@ -2415,7 +2595,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (!advanceToNext)
         {
-            StatusMessage = $"Renamed to {baseName}";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName}", path: newPath);
             return;
         }
 
@@ -2423,11 +2603,11 @@ public sealed partial class MainViewModel : ObservableObject
         if (nextPath is not null)
         {
             NavigateToMediaFolder(nextPath);
-            StatusMessage = $"Renamed to {baseName} → next";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} → next", path: newPath);
         }
         else
         {
-            StatusMessage = $"Renamed to {baseName} (last in folder)";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} (last in folder)", path: newPath);
             RequestFocusTree?.Invoke();
         }
 
@@ -2437,7 +2617,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ApplyShowFolderInternal(bool advanceToNext)
     {
-        if (_selectedFolderPath is null || !ShowSeriesPanel)
+        if (_selectedFolderPath is null || (!ShowSeriesPanel && !ShowContainerCleanupPanel))
             return;
 
         if (MissingYearWarning)
@@ -2467,7 +2647,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (!result.Success)
         {
             MessageBox.Show(result.ErrorMessage, "Rename failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            var failKind = ShowContainerCleanupPanel ? "Collection container" : "Series";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Error, $"{failKind} rename failed", result.ErrorMessage, oldPath, updateStatus: false);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            MessageBox.Show(result.ErrorMessage, "Rename partially applied", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         if (result.Batch is not null)
@@ -2484,9 +2671,10 @@ public sealed partial class MainViewModel : ObservableObject
         StageFolderForCopy(newPath);
         RefreshParentAndSelect(newPath);
 
+        var label = ShowContainerCleanupPanel ? "collection" : "series";
         if (!advanceToNext)
         {
-            StatusMessage = $"Renamed series to {baseName}";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed {label} to {baseName}", path: newPath);
             return;
         }
 
@@ -2494,11 +2682,11 @@ public sealed partial class MainViewModel : ObservableObject
         if (nextPath is not null)
         {
             NavigateToMediaFolder(nextPath);
-            StatusMessage = $"Renamed to {baseName} → next";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} → next", path: newPath);
         }
         else
         {
-            StatusMessage = $"Renamed to {baseName} (last in folder)";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} (last in folder)", path: newPath);
             RequestFocusTree?.Invoke();
         }
     }
@@ -2622,7 +2810,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (!result.Success)
         {
             MessageBox.Show(result.ErrorMessage, "Rename failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Error, "Collection rename failed", result.ErrorMessage, oldPath, updateStatus: false);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            MessageBox.Show(result.ErrorMessage, "Rename partially applied", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         if (result.Batch is not null)
@@ -2642,7 +2836,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (!advanceToNext)
         {
-            StatusMessage = $"Renamed collection ({movies.Count} movies).";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed collection ({movies.Count} movies).", path: newPath);
             return;
         }
 
@@ -2650,11 +2844,11 @@ public sealed partial class MainViewModel : ObservableObject
         if (nextPath is not null)
         {
             NavigateToMediaFolder(nextPath);
-            StatusMessage = $"Renamed {movies.Count} movies → next";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed {movies.Count} movies → next", path: newPath);
         }
         else
         {
-            StatusMessage = $"Renamed {movies.Count} movies (last in folder)";
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed {movies.Count} movies (last in folder)", path: newPath);
             RequestFocusTree?.Invoke();
         }
     }
@@ -2695,7 +2889,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (!result.Success)
         {
             MessageBox.Show(result.ErrorMessage, "Rename failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Error, "Season rename failed", result.ErrorMessage, _selectedFolderPath, updateStatus: false);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            MessageBox.Show(result.ErrorMessage, "Rename partially applied", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         if (result.Batch is not null)
@@ -2705,7 +2905,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         CanUndo = _undoService.CanUndo;
-        StatusMessage = "Season renamed.";
+        LogActivity(ActivityCategory.Rename, ActivityLevel.Info, "Season renamed.", path: _selectedFolderPath);
 
         var parent = Directory.GetParent(_selectedFolderPath)?.FullName;
         if (parent is not null)
@@ -2728,7 +2928,7 @@ public sealed partial class MainViewModel : ObservableObject
         else
         {
             SaveSessionState();
-            StatusMessage = "Undo completed.";
+            LogActivity(ActivityCategory.Undo, ActivityLevel.Info, "Undo completed.");
             if (_selectedFolderPath is not null)
                 RefreshParentAndSelect(_selectedFolderPath);
         }
@@ -2754,20 +2954,23 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ShowCopyHistory()
+    private void ShowActivityLog()
     {
-        if (_sessionState.CopyHistory.Count == 0)
+        var dlg = new ActivityLogDialog(_activityLogService)
         {
-            MessageBox.Show("No copy history yet.", "Copy history", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
+            Owner = Application.Current.MainWindow
+        };
+        dlg.ShowDialog();
+    }
 
-        var lines = _sessionState.CopyHistory
-            .OrderByDescending(h => h.FinishedAt)
-            .Take(25)
-            .Select(h =>
-                $"{h.FinishedAt:g} | {(h.Success ? "OK" : "FAILED")} | {Path.GetFileName(h.SourcePath)} | {h.AverageMegabytesPerSecond:F1} MB/s {h.DiagnosticHint}");
-        MessageBox.Show(string.Join(Environment.NewLine, lines), "Copy history", MessageBoxButton.OK, MessageBoxImage.Information);
+    [RelayCommand]
+    private void ShowKeyboardShortcuts()
+    {
+        var dlg = new KeyboardShortcutsDialog
+        {
+            Owner = Application.Current.MainWindow
+        };
+        dlg.ShowDialog();
     }
 
     [RelayCommand]
@@ -2834,7 +3037,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         var plan = ShowMoviePanel
             ? _renameCoordinator.PlanMovieRename(_selectedFolderPath, PreviewName, _settings)
-            : ShowSeriesPanel
+            : ShowSeriesPanel || ShowContainerCleanupPanel
                 ? _renameCoordinator.PlanShowFolderRename(_selectedFolderPath, PreviewName)
                 : ShowCollectionPanel
                     ? _renameCoordinator.PlanMovieCollectionRename(
@@ -2889,7 +3092,10 @@ public sealed partial class MainViewModel : ObservableObject
         CanUndo = _undoService.CanUndo;
         SaveSessionState();
         RefreshFolderTree();
-        StatusMessage = $"Applied rename queue: {applyResult.SucceededCount} succeeded, {applyResult.FailedCount} failed.";
+        LogActivity(
+            ActivityCategory.Rename,
+            applyResult.FailedCount > 0 ? ActivityLevel.Warning : ActivityLevel.Info,
+            $"Applied rename queue: {applyResult.SucceededCount} succeeded, {applyResult.FailedCount} failed.");
     }
 
     [RelayCommand]
@@ -2952,7 +3158,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             cancelled = true;
             summary = new TransferSummary { Items = [] };
-            StatusMessage = "Transfer cancelled.";
+            LogActivity(ActivityCategory.Copy, ActivityLevel.Warning, "Transfer cancelled.");
             TransferPhaseLabel = "Cancelled";
             TransferMessage = "Transfer stopped.";
         }
@@ -2969,7 +3175,7 @@ public sealed partial class MainViewModel : ObservableObject
                         $"Unexpected transfer error: {ex.Message}")
                 ]
             };
-            StatusMessage = "Transfer failed.";
+            LogActivity(ActivityCategory.Copy, ActivityLevel.Error, "Transfer failed.", ex.Message);
             TransferPhaseLabel = "Failed";
             TransferMessage = ex.Message;
         }
@@ -2986,7 +3192,10 @@ public sealed partial class MainViewModel : ObservableObject
             return;
 
         var msg = summary.FormatSummaryMessage();
-        StatusMessage = msg;
+        LogActivity(
+            ActivityCategory.Copy,
+            summary.FailureCount > 0 ? ActivityLevel.Warning : ActivityLevel.Info,
+            msg);
 
         if (summary.FailureCount > 0)
         {
@@ -3065,6 +3274,16 @@ public sealed partial class MainViewModel : ObservableObject
                 AverageMegabytesPerSecond = item.AverageMegabytesPerSecond,
                 DiagnosticHint = item.DiagnosticHint
             });
+
+            LogActivity(
+                ActivityCategory.Copy,
+                item.Success ? ActivityLevel.Info : ActivityLevel.Error,
+                item.Success
+                    ? $"Copied {Path.GetFileName(item.SourcePath)} ({item.AverageMegabytesPerSecond:F1} MB/s)"
+                    : $"Copy failed: {Path.GetFileName(item.SourcePath)}",
+                string.IsNullOrWhiteSpace(item.DiagnosticHint) ? item.Error : item.DiagnosticHint,
+                item.SourcePath,
+                updateStatus: false);
         }
 
         _sessionState.CopyHistory = _sessionState.CopyHistory
@@ -3088,12 +3307,18 @@ public sealed partial class MainViewModel : ObservableObject
 
         var first = folders[0];
         var moviesPc = NormalizePath(_settings.PcMoviesPath);
+        var documentariesPc = NormalizePath(_settings.PcDocumentariesPath);
         var seriesPc = NormalizePath(_settings.PcSeriesPath);
 
         if (!string.IsNullOrEmpty(moviesPc)
             && first.StartsWith(moviesPc, StringComparison.OrdinalIgnoreCase)
             && folders.Count > 1)
             return moviesPc;
+
+        if (!string.IsNullOrEmpty(documentariesPc)
+            && first.StartsWith(documentariesPc, StringComparison.OrdinalIgnoreCase)
+            && folders.Count > 1)
+            return documentariesPc;
 
         if (!string.IsNullOrEmpty(seriesPc)
             && first.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase)
@@ -3215,7 +3440,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         RefreshParentAndSelect(result.NewPath!);
-        StatusMessage = $"Created folder {plan.FolderName}";
+        LogActivity(ActivityCategory.Folder, ActivityLevel.Info, $"Created folder {plan.FolderName}", path: result.NewPath);
     }
 
     [RelayCommand]
@@ -3253,7 +3478,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         ApplyPathRemap(result.OldPath!, result.NewPath!);
         RefreshParentAndSelect(result.NewPath!);
-        StatusMessage = $"Renamed folder to {plan.FolderName}";
+        LogActivity(ActivityCategory.Folder, ActivityLevel.Info, $"Renamed folder to {plan.FolderName}", path: result.NewPath);
     }
 
     [RelayCommand]
@@ -3301,7 +3526,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (newFolderPath is not null)
             {
                 RefreshParentAndSelect(newFolderPath);
-                StatusMessage = $"Moved into folder: {Path.GetFileName(newFolderPath)}";
+                LogActivity(ActivityCategory.Folder, ActivityLevel.Info, $"Moved into folder: {Path.GetFileName(newFolderPath)}", path: newFolderPath);
                 return;
             }
         }
@@ -3339,6 +3564,60 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void DeleteAllCopiedMovies(FolderTreeNodeViewModel? target) =>
+        DeleteAllCopiedUnderRoot(target, "movie");
+
+    [RelayCommand]
+    private void DeleteAllCopiedDocumentaries(FolderTreeNodeViewModel? target) =>
+        DeleteAllCopiedUnderRoot(target, "documentary");
+
+    [RelayCommand]
+    private void DeleteAllCopiedSeries(FolderTreeNodeViewModel? target) =>
+        DeleteAllCopiedUnderRoot(target, "series");
+
+    private void DeleteAllCopiedUnderRoot(FolderTreeNodeViewModel? target, string itemKind)
+    {
+        if (!IsPcLibraryActive || target is null)
+            return;
+
+        var isValidRoot = itemKind switch
+        {
+            "movie" => IsPcMoviesSyntheticRoot(target),
+            "documentary" => IsPcDocumentariesSyntheticRoot(target),
+            "series" => IsPcSeriesSyntheticRoot(target),
+            _ => false
+        };
+        if (!isValidRoot)
+            return;
+
+        var (itemLabel, itemLabelPlural, emptyMessage, emptyTitle) = itemKind switch
+        {
+            "movie" => ("movie", "movies",
+                "No movies are marked as copied on NAS.", "Delete copied movies"),
+            "documentary" => ("documentary", "documentaries",
+                "No documentaries are marked as copied on NAS.", "Delete copied documentaries"),
+            _ => ("series", "series",
+                "No series are marked as copied on NAS.", "Delete copied series")
+        };
+
+        var copied = GetCopiedCandidatesUnderRoot(target.FullPath);
+        if (copied.Count == 0)
+        {
+            MessageBox.Show(
+                emptyMessage,
+                emptyTitle,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        TryDeleteFolders(
+            copied,
+            title: $"Delete copied {itemLabelPlural}",
+            buildMessage: plans => BuildDeleteCopiedConfirmationMessage(plans, itemLabel, itemLabelPlural));
+    }
+
+    [RelayCommand]
     private void DeleteTreeFolder(FolderTreeNodeViewModel? target)
     {
         var rawTargets = ResolveDeleteTargets(target);
@@ -3349,6 +3628,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (targets.Count == 0)
             return;
 
+        TryDeleteFolders(targets, title: null, buildMessage: null);
+    }
+
+    private void TryDeleteFolders(
+        IReadOnlyList<string> targets,
+        string? title,
+        Func<IReadOnlyList<(FolderOperationPlan Plan, string Name)>, string>? buildMessage)
+    {
         var plans = new List<(FolderOperationPlan Plan, string Name)>();
         foreach (var path in targets)
         {
@@ -3362,12 +3649,19 @@ public sealed partial class MainViewModel : ObservableObject
             plans.Add((plan, Path.GetFileName(path) ?? path));
         }
 
-        var message = BuildDeleteConfirmationMessage(plans);
-        var title = plans.Count == 1 ? "Delete folder" : $"Delete {plans.Count} folders?";
-        var confirm = MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        var message = buildMessage?.Invoke(plans) ?? BuildDeleteConfirmationMessage(plans);
+        var dialogTitle = title ?? (plans.Count == 1 ? "Delete folder" : $"Delete {plans.Count} folders?");
+        var confirm = MessageBox.Show(message, dialogTitle, MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (confirm != MessageBoxResult.Yes)
             return;
 
+        ExecuteConfirmedDeletes(plans, targets);
+    }
+
+    private void ExecuteConfirmedDeletes(
+        IReadOnlyList<(FolderOperationPlan Plan, string Name)> plans,
+        IReadOnlyList<string> targets)
+    {
         var ordered = plans
             .OrderByDescending(p => p.Plan.SourcePath!.Count(c => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar))
             .ToList();
@@ -3452,6 +3746,20 @@ public sealed partial class MainViewModel : ObservableObject
         return body;
     }
 
+    private static string BuildDeleteCopiedConfirmationMessage(
+        IReadOnlyList<(FolderOperationPlan Plan, string Name)> plans,
+        string itemLabel,
+        string itemLabelPlural)
+    {
+        var lines = plans.Take(10).Select(p => $"• {p.Name}").ToList();
+        var body = string.Join("\n", lines);
+        if (plans.Count > 10)
+            body += $"\n… and {plans.Count - 10} more";
+
+        var countLabel = plans.Count == 1 ? itemLabel : itemLabelPlural;
+        return $"Delete {plans.Count} {countLabel} that are complete on NAS?\n\n{body}\n\nPC copies will be permanently deleted. This cannot be undone.";
+    }
+
     public bool CanDropFolderOn(string sourcePath, string destParentPath) =>
         _folderOperationService.PlanMove(sourcePath, destParentPath, _settings).IsValid;
 
@@ -3522,6 +3830,12 @@ public sealed partial class MainViewModel : ObservableObject
         StatusMessage = normalized.Count == 1
             ? $"Moved folder to {Path.GetFileName(destParentPath)}"
             : $"Moved {normalized.Count} folders to {Path.GetFileName(destParentPath)}";
+        LogActivity(
+            ActivityCategory.Folder,
+            ActivityLevel.Info,
+            StatusMessage,
+            path: destParentPath,
+            updateStatus: false);
         return true;
     }
 

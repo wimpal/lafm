@@ -19,8 +19,10 @@ public sealed class SettingsValidationService
         var items = new List<SettingsValidationItem>
         {
             ValidateReadableDirectory("PC Movies", settings.PcMoviesPath),
+            ValidateReadableDirectory("PC Documentaries", settings.PcDocumentariesPath),
             ValidateReadableDirectory("PC Series", settings.PcSeriesPath),
             ValidateWritableDirectory("NAS Movies", settings.NasMoviesPath),
+            ValidateWritableDirectory("NAS Documentaries", settings.NasDocumentariesPath),
             ValidateWritableDirectory("NAS Shows", settings.NasShowsPath),
             ValidateExtensions("Video extensions", settings.VideoExtensions),
             ValidateExtensions("Sidecar extensions", settings.SidecarExtensions),

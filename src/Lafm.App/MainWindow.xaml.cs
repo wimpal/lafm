@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        WindowThemeHelper.ApplyTo(this);
         if (DataContext is MainViewModel vm)
         {
             vm.TreeNodeSelectRequested += OnTreeNodeSelectRequested;
@@ -147,11 +148,14 @@ public partial class MainWindow : Window
         var isSynthetic = clickedNode?.IsSyntheticRoot == true;
         var singleSelection = selectedCount <= 1;
 
-        if (menu.Items.Count >= 5
+        if (menu.Items.Count >= 9
             && menu.Items[0] is MenuItem newFolder
             && menu.Items[1] is MenuItem renameFolder
             && menu.Items[2] is MenuItem deleteFolder
-            && menu.Items[4] is MenuItem moveToOwnFolder)
+            && menu.Items[4] is MenuItem deleteAllCopiedMovies
+            && menu.Items[5] is MenuItem deleteAllCopiedSeries
+            && menu.Items[6] is MenuItem deleteAllCopiedDocumentaries
+            && menu.Items[8] is MenuItem moveToOwnFolder)
         {
             var isLooseMovie = clickedNode?.IsLooseMovieFile == true;
             var selectedLooseMovieCount = Vm.SelectedTreePaths.Count(p =>
@@ -167,6 +171,54 @@ public partial class MainWindow : Window
                     return n is not null && !n.IsSyntheticRoot && !n.IsLooseMovieFile;
                 });
             deleteFolder.Header = selectedCount > 1 ? $"Delete ({selectedCount})" : "Delete";
+
+            var isMoviesRoot = clickedNode is not null
+                && clickedNode.IsSyntheticRoot
+                && Vm.IsPcMoviesSyntheticRoot(clickedNode);
+            var isSeriesRoot = clickedNode is not null
+                && clickedNode.IsSyntheticRoot
+                && Vm.IsPcSeriesSyntheticRoot(clickedNode);
+            var isDocumentariesRoot = clickedNode is not null
+                && clickedNode.IsSyntheticRoot
+                && Vm.IsPcDocumentariesSyntheticRoot(clickedNode);
+            var showCopiedDelete = Vm.IsPcLibraryActive
+                && (isMoviesRoot || isSeriesRoot || isDocumentariesRoot);
+
+            deleteAllCopiedMovies.Visibility = isMoviesRoot ? Visibility.Visible : Visibility.Collapsed;
+            deleteAllCopiedSeries.Visibility = isSeriesRoot ? Visibility.Visible : Visibility.Collapsed;
+            deleteAllCopiedDocumentaries.Visibility = isDocumentariesRoot ? Visibility.Visible : Visibility.Collapsed;
+            if (menu.Items[3] is UIElement copiedDeleteSeparator)
+                copiedDeleteSeparator.Visibility = showCopiedDelete ? Visibility.Visible : Visibility.Collapsed;
+            if (menu.Items[7] is UIElement moveSeparator)
+                moveSeparator.Visibility = showCopiedDelete ? Visibility.Visible : Visibility.Collapsed;
+
+            if (isMoviesRoot)
+            {
+                var copiedCount = Vm.CountCopiedCandidatesUnderRoot(clickedNode!.FullPath);
+                deleteAllCopiedMovies.IsEnabled = copiedCount > 0;
+                deleteAllCopiedMovies.Header = copiedCount > 0
+                    ? $"Delete all copied movies ({copiedCount})"
+                    : "Delete all copied movies";
+            }
+
+            if (isSeriesRoot)
+            {
+                var copiedCount = Vm.CountCopiedCandidatesUnderRoot(clickedNode!.FullPath);
+                deleteAllCopiedSeries.IsEnabled = copiedCount > 0;
+                deleteAllCopiedSeries.Header = copiedCount > 0
+                    ? $"Delete all copied series ({copiedCount})"
+                    : "Delete all copied series";
+            }
+
+            if (isDocumentariesRoot)
+            {
+                var copiedCount = Vm.CountCopiedCandidatesUnderRoot(clickedNode!.FullPath);
+                deleteAllCopiedDocumentaries.IsEnabled = copiedCount > 0;
+                deleteAllCopiedDocumentaries.Header = copiedCount > 0
+                    ? $"Delete all copied documentaries ({copiedCount})"
+                    : "Delete all copied documentaries";
+            }
+
             moveToOwnFolder.IsEnabled = allSelectedAreLooseMovies;
             moveToOwnFolder.Header = selectedLooseMovieCount > 1
                 ? $"Move to own folder ({selectedLooseMovieCount})"
@@ -193,6 +245,13 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F1)
+        {
+            Vm.ShowKeyboardShortcutsCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.F2 && (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowCollectionPanel))
         {
             Vm.FocusPreviewNameCommand.Execute(null);

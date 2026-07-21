@@ -13,13 +13,16 @@ public sealed class MediaPathGuardTests : IDisposable
         _root = Path.Combine(Path.GetTempPath(), "lafm-guard-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
         var movies = Path.Combine(_root, "Movies");
+        var docs = Path.Combine(_root, "Documentaries");
         var series = Path.Combine(_root, "Series");
         Directory.CreateDirectory(movies);
+        Directory.CreateDirectory(docs);
         Directory.CreateDirectory(series);
 
         _settings = new AppSettings
         {
             PcMoviesPath = movies,
+            PcDocumentariesPath = docs,
             PcSeriesPath = series
         };
     }
@@ -31,9 +34,10 @@ public sealed class MediaPathGuardTests : IDisposable
     }
 
     [Fact]
-    public void IsConfiguredRoot_matches_movies_and_series_roots()
+    public void IsConfiguredRoot_matches_movies_documentaries_and_series_roots()
     {
         Assert.True(MediaPathGuard.IsConfiguredRoot(_settings.PcMoviesPath, _settings));
+        Assert.True(MediaPathGuard.IsConfiguredRoot(_settings.PcDocumentariesPath, _settings));
         Assert.True(MediaPathGuard.IsConfiguredRoot(_settings.PcSeriesPath, _settings));
         Assert.False(MediaPathGuard.IsConfiguredRoot(Path.Combine(_settings.PcMoviesPath, "Film"), _settings));
     }

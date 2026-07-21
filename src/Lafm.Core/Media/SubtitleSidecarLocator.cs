@@ -25,6 +25,19 @@ public static class SubtitleSidecarLocator
         "subs", "sub", "subtitles", "subtitle", "subtitulos", "undertexter", "captions", "cc"
     };
 
+    public static bool IsSubtitleContainerFolderName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return false;
+
+        if (SubtitleFolderNames.Contains(name))
+            return true;
+
+        return name.StartsWith("Subtitles", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Subs", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Captions", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool HasColocatedSubtitles(string videoPath, AppSettings settings) =>
         FindColocatedSidecars(videoPath, settings).Count > 0;
 
@@ -46,6 +59,34 @@ public static class SubtitleSidecarLocator
 
         return FindAllMisplacedSubtitleFiles(mediaFolder, settings)
             .Count(source => AssignVideo(source, videos, mediaFolder, settings) is null);
+    }
+
+    public static string? TryAssignVideo(
+        string sidecarPath,
+        IReadOnlyList<string> videos,
+        string mediaFolder,
+        AppSettings settings) =>
+        AssignVideo(sidecarPath, videos, mediaFolder, settings);
+
+    public static IReadOnlyList<string> FindSubtitleFilesInContainers(string containerPath, AppSettings settings)
+    {
+        if (!Directory.Exists(containerPath))
+            return [];
+
+        var results = new List<string>();
+        foreach (var dir in Directory.GetDirectories(containerPath))
+        {
+            if (!IsSubtitleContainerFolderName(Path.GetFileName(dir)))
+                continue;
+
+            foreach (var file in Directory.EnumerateFiles(dir, "*.*", SearchOption.AllDirectories))
+            {
+                if (MediaItemDetector.IsSubtitleSidecarFile(file, settings))
+                    results.Add(file);
+            }
+        }
+
+        return results;
     }
 
     public static IReadOnlyList<SubtitleRelocateCandidate> FindRelocateCandidatesForFolder(
@@ -199,26 +240,36 @@ public static class SubtitleSidecarLocator
 
     internal static string? ExtractLanguageFromPath(string sidecarPath)
     {
+        var stem = Path.GetFileNameWithoutExtension(sidecarPath);
+        var parts = stem.Split(['.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+
+        for (var i = parts.Length - 1; i >= 0; i--)
+        {
+            var part = parts[i];
+            if (TryInferLanguageCode(part) is null)
+                continue;
+
+            return FormatLanguageSuffixForTarget(part);
+        }
+
         var parent = Path.GetDirectoryName(sidecarPath);
         if (parent is not null)
         {
             var parentName = Path.GetFileName(parent);
-            if (TryInferLanguageCode(parentName) is { } fromFolder)
-                return fromFolder;
-        }
-
-        var stem = Path.GetFileNameWithoutExtension(sidecarPath);
-        if (TryInferLanguageCode(stem) is { } fromStem)
-            return fromStem;
-
-        foreach (var part in stem.Split(['.', '_', '-'], StringSplitOptions.RemoveEmptyEntries).Reverse())
-        {
-            if (TryInferLanguageCode(part) is { } fromPart)
-                return fromPart;
+            if (TryInferLanguageCode(parentName) is not null)
+                return FormatLanguageSuffixForTarget(parentName);
         }
 
         return null;
     }
+
+    private static string FormatLanguageSuffixForTarget(string token) =>
+        ShouldPreserveLanguageToken(token)
+            ? token
+            : TryInferLanguageCode(token) ?? token;
+
+    private static bool ShouldPreserveLanguageToken(string token) =>
+        token.Length is 2 or 3 && token.All(char.IsLetter);
 
     private static IReadOnlyList<string> FindAllMisplacedSubtitleFiles(string mediaFolder, AppSettings settings)
     {
@@ -254,10 +305,14 @@ public static class SubtitleSidecarLocator
         if (videos.Count == 1)
             return videos[0];
 
-        var sidecarName = Path.GetFileNameWithoutExtension(sidecarPath);
-        var sidecarEpisode = TvNamingBuilder.TryParseEpisodeCode(sidecarName);
-        if (sidecarEpisode is not null)
+        var matchingTexts = GetSubtitleMatchingTexts(sidecarPath, mediaFolder);
+
+        foreach (var text in matchingTexts)
         {
+            var sidecarEpisode = TvNamingBuilder.TryParseEpisodeCode(text);
+            if (sidecarEpisode is null)
+                continue;
+
             var episodeMatch = videos.FirstOrDefault(video =>
                 string.Equals(
                     TvNamingBuilder.TryParseEpisodeCode(Path.GetFileName(video)),
@@ -274,8 +329,28 @@ public static class SubtitleSidecarLocator
         if (stemMatch is not null)
             return stemMatch;
 
+        foreach (var text in matchingTexts)
+        {
+            if (IsGenericSubtitleName(text))
+                continue;
+
+            stemMatch = videos
+                .Where(video =>
+                {
+                    var videoStem = Path.GetFileNameWithoutExtension(video);
+                    return text.StartsWith(videoStem, StringComparison.OrdinalIgnoreCase)
+                        || videoStem.StartsWith(text, StringComparison.OrdinalIgnoreCase);
+                })
+                .OrderByDescending(video => Path.GetFileNameWithoutExtension(video).Length)
+                .FirstOrDefault();
+            if (stemMatch is not null)
+                return stemMatch;
+        }
+
         var fuzzyMatch = videos
-            .Select(video => (Video: video, Score: ScoreNameMatch(Path.GetFileNameWithoutExtension(video), sidecarName)))
+            .SelectMany(video => matchingTexts.Select(text => (
+                Video: video,
+                Score: ScoreNameMatch(Path.GetFileNameWithoutExtension(video), text))))
             .Where(x => x.Score > 0)
             .OrderByDescending(x => x.Score)
             .ThenByDescending(x => Path.GetFileNameWithoutExtension(x.Video).Length)
@@ -288,6 +363,35 @@ public static class SubtitleSidecarLocator
 
         return null;
     }
+
+    internal static IReadOnlyList<string> GetSubtitleMatchingTexts(string sidecarPath, string mediaFolder)
+    {
+        var parts = new List<string>();
+        var sidecarStem = Path.GetFileNameWithoutExtension(sidecarPath);
+        if (!IsGenericSubtitleName(sidecarStem))
+            parts.Add(sidecarStem);
+
+        var mediaFolderFull = Path.GetFullPath(
+            mediaFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var dir = Path.GetDirectoryName(sidecarPath);
+        while (dir is not null)
+        {
+            var dirFull = Path.GetFullPath(dir);
+            if (string.Equals(dirFull, mediaFolderFull, StringComparison.OrdinalIgnoreCase))
+                break;
+
+            var dirName = Path.GetFileName(dir);
+            if (!IsIgnorableMatchingPart(dirName))
+                parts.Add(dirName);
+
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        return parts;
+    }
+
+    private static bool IsIgnorableMatchingPart(string part) =>
+        IsSubtitleContainerFolderName(part) || GenericSubtitleStems.Contains(part);
 
     private static int ScoreNameMatch(string videoStem, string sidecarStem)
     {
@@ -327,7 +431,7 @@ public static class SubtitleSidecarLocator
         var dir = Path.GetDirectoryName(sidecarPath);
         while (dir is not null && !string.Equals(dir, mediaFolder, StringComparison.OrdinalIgnoreCase))
         {
-            if (SubtitleFolderNames.Contains(Path.GetFileName(dir)))
+            if (IsSubtitleContainerFolderName(Path.GetFileName(dir)))
                 return true;
 
             dir = Path.GetDirectoryName(dir);

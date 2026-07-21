@@ -3,17 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Copy to NAS" Height="480" Width="520"
         Icon="/Assets/lafm-icon.ico"
+        Background="{StaticResource LafmWindowBrush}"
+        FontFamily="Segoe UI Variable, Segoe UI"
+        FontSize="{StaticResource LafmFontSizeBody}"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
         MinHeight="320" MinWidth="400">
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button Content="Select all" Click="SelectAllClick" Padding="10,4" Margin="0,0,8,0"/>
-            <Button Content="Select none" Click="SelectNoneClick" Padding="10,4" Margin="0,0,8,0"/>
-            <Button Content="Copy" IsDefault="True" Click="OkClick" Padding="12,4" Margin="0,0,8,0"/>
-            <Button Content="Cancel" IsCancel="True" Padding="12,4"/>
+            <Button Content="Select all" Click="SelectAllClick" Style="{StaticResource LafmToolbarButton}" Margin="0,0,8,0"/>
+            <Button Content="Select none" Click="SelectNoneClick" Style="{StaticResource LafmToolbarButton}" Margin="0,0,8,0"/>
+            <Button Content="Copy" IsDefault="True" Click="OkClick" Style="{StaticResource LafmPrimaryButton}" Margin="0,0,8,0"/>
+            <Button Content="Cancel" IsCancel="True" Style="{StaticResource LafmToolbarButton}"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock x:Name="PromptText" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <TextBlock x:Name="PromptText" TextWrapping="Wrap" Style="{StaticResource LafmSectionLabel}" Margin="0,0,0,8"/>
             <DockPanel>
                 <ComboBox x:Name="FilterBox" DockPanel.Dock="Right" Width="150">
                     <ComboBoxItem Content="All" IsSelected="True"/>
@@ -34,7 +37,7 @@
                             <ColumnDefinition Width="120"/>
                         </Grid.ColumnDefinitions>
                         <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
-                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#555"/>
+                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="{StaticResource LafmMutedBrush}"/>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
