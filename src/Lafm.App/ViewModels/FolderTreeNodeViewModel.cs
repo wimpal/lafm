@@ -40,6 +40,15 @@ public sealed partial class FolderTreeNodeViewModel : ObservableObject
     [ObservableProperty]
     private string _qualityWarningToolTip = string.Empty;
 
+    [ObservableProperty]
+    private bool _isDownloadBusy;
+
+    [ObservableProperty]
+    private string _busyBadgeText = string.Empty;
+
+    [ObservableProperty]
+    private string _busyToolTip = string.Empty;
+
     private MediaFolderIssue _syncQualityIssues = MediaFolderIssue.None;
     private MediaFolderIssue _descendantQualityIssues = MediaFolderIssue.None;
     private bool _subtitlesChecked;
@@ -54,6 +63,15 @@ public sealed partial class FolderTreeNodeViewModel : ObservableObject
         IsSyntheticRoot = isSyntheticRoot;
         IsLooseMovieFile = isLooseMovieFile;
         SelectionKind = selectionKind;
+    }
+
+    public void SetDownloadBusy(bool isBusy, string? message = null)
+    {
+        IsDownloadBusy = isBusy;
+        BusyBadgeText = isBusy ? "busy" : string.Empty;
+        BusyToolTip = isBusy
+            ? (string.IsNullOrWhiteSpace(message) ? "Download in progress or files in use." : message)
+            : string.Empty;
     }
 
     public void SetSyncQualityIssues(MediaFolderIssue issues)

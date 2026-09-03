@@ -26,6 +26,11 @@ public partial class MainWindow : Window
                     CollectionMoviePreviewBox.Focus();
                     CollectionMoviePreviewBox.SelectAll();
                 }
+                else if (vm.ShowBookRenamePanel)
+                {
+                    BookFolderNameBox.Focus();
+                    BookFolderNameBox.SelectAll();
+                }
                 else
                 {
                     PreviewNameBox.Focus();
@@ -108,7 +113,7 @@ public partial class MainWindow : Window
         }
 
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None
-            && (Vm.ShowFolderRenamePanel || Vm.ShowCollectionPanel))
+            && (Vm.ShowFolderRenamePanel || Vm.ShowCollectionPanel || Vm.ShowBookRenamePanel))
         {
             Vm.ApplyMovieCommand.Execute(null);
             e.Handled = true;
@@ -117,7 +122,7 @@ public partial class MainWindow : Window
 
         if ((e.Key == Key.Up || e.Key == Key.Down)
             && Keyboard.Modifiers == ModifierKeys.None
-            && (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowCollectionPanel))
+            && (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowCollectionPanel || Vm.ShowBookRenamePanel))
         {
             var direction = e.Key == Key.Down ? 1 : -1;
             if (Vm.ShowCollectionPanel)
@@ -148,14 +153,15 @@ public partial class MainWindow : Window
         var isSynthetic = clickedNode?.IsSyntheticRoot == true;
         var singleSelection = selectedCount <= 1;
 
-        if (menu.Items.Count >= 9
+        if (menu.Items.Count >= 10
             && menu.Items[0] is MenuItem newFolder
             && menu.Items[1] is MenuItem renameFolder
             && menu.Items[2] is MenuItem deleteFolder
             && menu.Items[4] is MenuItem deleteAllCopiedMovies
             && menu.Items[5] is MenuItem deleteAllCopiedSeries
             && menu.Items[6] is MenuItem deleteAllCopiedDocumentaries
-            && menu.Items[8] is MenuItem moveToOwnFolder)
+            && menu.Items[7] is MenuItem deleteAllCopiedBooks
+            && menu.Items[9] is MenuItem moveToOwnFolder)
         {
             var isLooseMovie = clickedNode?.IsLooseMovieFile == true;
             var selectedLooseMovieCount = Vm.SelectedTreePaths.Count(p =>
@@ -181,15 +187,19 @@ public partial class MainWindow : Window
             var isDocumentariesRoot = clickedNode is not null
                 && clickedNode.IsSyntheticRoot
                 && Vm.IsPcDocumentariesSyntheticRoot(clickedNode);
+            var isBooksRoot = clickedNode is not null
+                && clickedNode.IsSyntheticRoot
+                && Vm.IsPcBooksSyntheticRoot(clickedNode);
             var showCopiedDelete = Vm.IsPcLibraryActive
-                && (isMoviesRoot || isSeriesRoot || isDocumentariesRoot);
+                && (isMoviesRoot || isSeriesRoot || isDocumentariesRoot || isBooksRoot);
 
             deleteAllCopiedMovies.Visibility = isMoviesRoot ? Visibility.Visible : Visibility.Collapsed;
             deleteAllCopiedSeries.Visibility = isSeriesRoot ? Visibility.Visible : Visibility.Collapsed;
             deleteAllCopiedDocumentaries.Visibility = isDocumentariesRoot ? Visibility.Visible : Visibility.Collapsed;
+            deleteAllCopiedBooks.Visibility = isBooksRoot ? Visibility.Visible : Visibility.Collapsed;
             if (menu.Items[3] is UIElement copiedDeleteSeparator)
                 copiedDeleteSeparator.Visibility = showCopiedDelete ? Visibility.Visible : Visibility.Collapsed;
-            if (menu.Items[7] is UIElement moveSeparator)
+            if (menu.Items[8] is UIElement moveSeparator)
                 moveSeparator.Visibility = showCopiedDelete ? Visibility.Visible : Visibility.Collapsed;
 
             if (isMoviesRoot)
@@ -219,6 +229,15 @@ public partial class MainWindow : Window
                     : "Delete all copied documentaries";
             }
 
+            if (isBooksRoot)
+            {
+                var copiedCount = Vm.CountCopiedCandidatesUnderRoot(clickedNode!.FullPath);
+                deleteAllCopiedBooks.IsEnabled = copiedCount > 0;
+                deleteAllCopiedBooks.Header = copiedCount > 0
+                    ? $"Delete all copied books ({copiedCount})"
+                    : "Delete all copied books";
+            }
+
             moveToOwnFolder.IsEnabled = allSelectedAreLooseMovies;
             moveToOwnFolder.Header = selectedLooseMovieCount > 1
                 ? $"Move to own folder ({selectedLooseMovieCount})"
@@ -243,6 +262,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private void BookFolderNameBox_OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control && Vm.ShowBookRenamePanel)
+        {
+            Vm.ApplyMovieCommand.Execute(null);
+            e.Handled = true;
+            GetActiveFolderTree().Focus();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            GetActiveFolderTree().Focus();
+            e.Handled = true;
+        }
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F1)
@@ -252,7 +286,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key == Key.F2 && (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowCollectionPanel))
+        if (e.Key == Key.F2 && (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowCollectionPanel || Vm.ShowBookRenamePanel))
         {
             Vm.FocusPreviewNameCommand.Execute(null);
             e.Handled = true;
@@ -261,7 +295,7 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.F2 && Keyboard.FocusedElement is TreeView)
             return;
-        if (!Vm.ShowFolderRenamePanel && !Vm.ShowSeasonPanel && !Vm.ShowCollectionPanel)
+        if (!Vm.ShowFolderRenamePanel && !Vm.ShowSeasonPanel && !Vm.ShowCollectionPanel && !Vm.ShowBookRenamePanel)
             return;
 
         if (IsEditingText())
@@ -275,7 +309,7 @@ public partial class MainWindow : Window
             var direction = e.Key == Key.Down ? 1 : -1;
             if (Vm.ShowCollectionPanel)
                 Vm.SelectAdjacentCollectionMovieCommand.Execute(direction);
-            else if (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel)
+            else if (Vm.ShowFolderRenamePanel || Vm.ShowSeasonPanel || Vm.ShowBookRenamePanel)
                 Vm.SelectAdjacentMediaFolderCommand.Execute(direction);
             else
                 return;
@@ -284,6 +318,9 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+
+        if (Vm.ShowBookRenamePanel)
+            return;
 
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.R)
         {

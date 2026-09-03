@@ -27,4 +27,27 @@ public class SubtitleSearchQueryBuilderTests
         Assert.Equal(1, context.SeasonNumber);
         Assert.Equal(3, context.EpisodeNumber);
     }
+
+    [Fact]
+    public void FromEpisode_uses_parent_folder_season_when_file_has_wrong_season()
+    {
+        var context = SubtitleSearchQueryBuilder.FromEpisode(
+            @"C:\Series\Billions\Billions - Season 04\Billions - s01e01.mkv",
+            "Billions");
+
+        Assert.Equal(4, context.SeasonNumber);
+        Assert.Equal(1, context.EpisodeNumber);
+    }
+
+    [Fact]
+    public void FromEpisode_parses_bare_episode_and_explicit_folder_season()
+    {
+        var context = SubtitleSearchQueryBuilder.FromEpisode(
+            @"C:\Series\The Vietnam War\Season 02\The Vietnam War 2017 E05 Deja Vu.mkv",
+            "The Vietnam War",
+            folderSeasonNumber: 2);
+
+        Assert.Equal(2, context.SeasonNumber);
+        Assert.Equal(5, context.EpisodeNumber);
+    }
 }

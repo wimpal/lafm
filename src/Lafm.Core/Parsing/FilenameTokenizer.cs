@@ -19,7 +19,7 @@ public static partial class FilenameTokenizer
                 continue;
 
             var text = part.Trim();
-            if (EpisodeRegex().IsMatch(text))
+            if (EpisodeRegex().IsMatch(text) || BareEpisodeRegex().IsMatch(text))
             {
                 tokens.Add(new Token(text, false, TokenKind.Episode));
                 continue;
@@ -198,4 +198,10 @@ public static partial class FilenameTokenizer
 
     [GeneratedRegex(@"(?<![A-Za-z])[sS]?(\d{1,2})[eExX](\d{1,2})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     public static partial Regex EpisodeRegex();
+
+    /// <summary>
+    /// Episode-only markers such as E01 / e12 (season implied as 01).
+    /// </summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9])[eE](\d{1,2})(?![A-Za-z0-9])")]
+    public static partial Regex BareEpisodeRegex();
 }

@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly ActivityLogService _activityLogService = new();
     private readonly NasComparisonService _nasComparisonService = new();
     private readonly MediaFolderHealthService _folderHealthService = new();
+    private readonly MediaFolderReadinessService _folderReadinessService = new();
     private readonly FolderOperationService _folderOperationService = new();
     private readonly FolderFileService _folderFileService = new();
     private readonly SessionStateCoordinator _sessionCoordinator = new();
@@ -41,11 +42,13 @@ public sealed partial class MainViewModel : ObservableObject
     private AppSettings _settings = new();
     private AppSessionState _sessionState = new();
     private string? _selectedFolderPath;
+    private int? _folderSeasonNumber;
     private MediaSelectionKind _selectionKind;
     private bool _isPreviewNameManual;
     private string _manualPreviewTitle = string.Empty;
     private bool _suppressPreviewNameCallback;
     private bool _suppressNasDestinationCallback;
+    private bool _suppressDocumentaryTreatmentCallback;
 
     private readonly HashSet<string> _stagedCopyFolders = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _nasParentOverrides = new(StringComparer.OrdinalIgnoreCase);
@@ -112,10 +115,32 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _showFolderRenamePanel;
 
     [ObservableProperty]
+    private bool _showBookRenamePanel;
+
+    [ObservableProperty]
     private bool _showContainerCleanupPanel;
 
     [ObservableProperty]
     private bool _showFolderFilesPanel;
+
+    [ObservableProperty]
+    private bool _showDocumentaryTreatmentSwitch;
+
+    [ObservableProperty]
+    private DocumentaryFolderTreatment _selectedDocumentaryTreatment;
+
+    [ObservableProperty]
+    private bool _showBusyFolderPanel;
+
+    [ObservableProperty]
+    private string _busyFolderMessage = string.Empty;
+
+    public DocumentaryFolderTreatment[] DocumentaryTreatmentOptions { get; } =
+    [
+        DocumentaryFolderTreatment.Auto,
+        DocumentaryFolderTreatment.Movie,
+        DocumentaryFolderTreatment.Series
+    ];
 
     [ObservableProperty]
     private int _folderFileCount;
@@ -369,8 +394,8 @@ public sealed partial class MainViewModel : ObservableObject
     private void LoadSettingsAndTree()
     {
         _settings = _settingsStore.Load();
-        BuildTreeRoots(PcTreeRoots, _settings.PcMoviesPath, _settings.PcDocumentariesPath, _settings.PcSeriesPath);
-        BuildTreeRoots(NasTreeRoots, _settings.NasMoviesPath, _settings.NasDocumentariesPath, _settings.NasShowsPath);
+        BuildTreeRoots(PcTreeRoots, _settings.PcMoviesPath, _settings.PcDocumentariesPath, _settings.PcSeriesPath, _settings.PcBooksPath);
+        BuildTreeRoots(NasTreeRoots, _settings.NasMoviesPath, _settings.NasDocumentariesPath, _settings.NasShowsPath, _settings.NasBooksPath);
         UpdateStatusForActiveLibrary();
     }
 
@@ -378,7 +403,8 @@ public sealed partial class MainViewModel : ObservableObject
         ObservableCollection<FolderTreeNodeViewModel> roots,
         string moviesPath,
         string documentariesPath,
-        string seriesPath)
+        string seriesPath,
+        string booksPath)
     {
         roots.Clear();
 
@@ -390,6 +416,9 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (!string.IsNullOrWhiteSpace(seriesPath))
             roots.Add(new FolderTreeNodeViewModel("Series", seriesPath, true));
+
+        if (!string.IsNullOrWhiteSpace(booksPath))
+            roots.Add(new FolderTreeNodeViewModel("Books", booksPath, true));
     }
 
     private ObservableCollection<FolderTreeNodeViewModel> GetActiveTreeRoots() =>
@@ -407,8 +436,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (activeRoots.Count == 0)
         {
             StatusMessage = ActiveLibrarySource == MediaLibrarySource.Pc
-                ? "Set PC Movies, Documentaries, and Series paths in Settings."
-                : "Set NAS Movies, Documentaries, and Shows paths in Settings.";
+                ? "Set PC Movies, Documentaries, Series, and Books paths in Settings."
+                : "Set NAS Movies, Documentaries, Shows, and Books paths in Settings.";
             return;
         }
 
@@ -440,7 +469,11 @@ public sealed partial class MainViewModel : ObservableObject
         ShowCollectionPanel = false;
         ShowContainerCleanupPanel = false;
         ShowFolderRenamePanel = false;
+        ShowBookRenamePanel = false;
         ShowFolderFilesPanel = false;
+        ShowDocumentaryTreatmentSwitch = false;
+        ShowBusyFolderPanel = false;
+        BusyFolderMessage = string.Empty;
         FolderFiles.Clear();
         FolderFileExtensions.Clear();
         FolderFileCount = 0;
@@ -452,6 +485,52 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedCollectionRow = null;
         CollectionMovieStatus = string.Empty;
         PreviewName = string.Empty;
+    }
+
+    private void UpdateDocumentaryTreatmentUi(string path)
+    {
+        var topLevel = MediaItemDetector.GetDocumentaryTopLevelFolder(path, _settings);
+        ShowDocumentaryTreatmentSwitch = topLevel is not null;
+        if (topLevel is null)
+            return;
+
+        _suppressDocumentaryTreatmentCallback = true;
+        SelectedDocumentaryTreatment = MediaItemDetector.GetDocumentaryFolderTreatment(path, _settings);
+        _suppressDocumentaryTreatmentCallback = false;
+    }
+
+    partial void OnSelectedDocumentaryTreatmentChanged(DocumentaryFolderTreatment value)
+    {
+        if (_suppressDocumentaryTreatmentCallback || _selectedFolderPath is null)
+            return;
+
+        if (!MediaItemDetector.IsUnderDocumentariesRoot(_selectedFolderPath, _settings))
+            return;
+
+        var previous = MediaItemDetector.GetDocumentaryFolderTreatment(_selectedFolderPath, _settings);
+        if (previous == value)
+            return;
+
+        MediaItemDetector.SetDocumentaryFolderTreatment(_selectedFolderPath, value, _settings);
+        _settingsStore.Save(_settings);
+
+        var topLevel = MediaItemDetector.GetDocumentaryTopLevelFolder(_selectedFolderPath, _settings);
+        if (topLevel is not null)
+        {
+            var parent = Directory.GetParent(topLevel)?.FullName;
+            if (!string.IsNullOrEmpty(parent))
+                RefreshNodeChildren(parent);
+            else
+                RefreshNodeChildren(topLevel);
+        }
+
+        _ = NavigateToMediaFolderAsync(_selectedFolderPath);
+        StatusMessage = value switch
+        {
+            DocumentaryFolderTreatment.Movie => "Treating this documentary folder as a movie.",
+            DocumentaryFolderTreatment.Series => "Treating this documentary folder as a series.",
+            _ => "Documentary folder treatment set to auto-detect."
+        };
     }
 
     partial void OnSelectedCollectionRowChanged(MovieFileRowViewModel? value)
@@ -708,8 +787,12 @@ public sealed partial class MainViewModel : ObservableObject
         MediaSelectionKind kind;
         var isCollection = false;
         var isContainer = false;
+        var underDocumentaries = MediaItemDetector.IsUnderDocumentariesRoot(path, _settings);
 
-        if (treeNode?.SelectionKind is MediaSelectionKind cachedKind && cachedKind != MediaSelectionKind.None)
+        // Documentaries is hybrid and supports per-folder treatment overrides — always reclassify.
+        if (!underDocumentaries
+            && treeNode?.SelectionKind is MediaSelectionKind cachedKind
+            && cachedKind != MediaSelectionKind.None)
         {
             kind = cachedKind;
             if (kind == MediaSelectionKind.MovieFolder)
@@ -750,12 +833,45 @@ public sealed partial class MainViewModel : ObservableObject
 
         _selectionKind = kind;
 
+        var readiness = await Task.Run(() =>
+            _folderReadinessService.Probe(path, _settings)).ConfigureAwait(true);
+        if (generation != _folderDetailLoadGeneration)
+            return;
+
+        UpdateTreeNodeBusyStatus(path, readiness);
+
+        if (readiness.IsBusy)
+        {
+            ShowMoviePanel = false;
+            ShowCollectionPanel = false;
+            ShowContainerCleanupPanel = false;
+            ShowSeriesPanel = false;
+            ShowSeasonPanel = false;
+            ShowFolderRenamePanel = false;
+            ShowBookRenamePanel = false;
+            ShowBusyFolderPanel = true;
+            BusyFolderMessage = readiness.Message;
+            ClearDetailContent();
+            UpdateDocumentaryTreatmentUi(path);
+            StatusMessage = readiness.Message;
+
+            ShowFolderFilesPanel = true;
+            await LoadFolderFilesAsync(path, generation).ConfigureAwait(true);
+            return;
+        }
+
+        ShowBusyFolderPanel = false;
+        BusyFolderMessage = string.Empty;
+
+        var isBookFolder = IsBookCopyFolder(path, _settings);
         ShowMoviePanel = kind == MediaSelectionKind.MovieFolder && !isCollection;
         ShowCollectionPanel = isCollection;
         ShowContainerCleanupPanel = isContainer && !isCollection;
         ShowSeriesPanel = kind == MediaSelectionKind.ShowFolder;
         ShowSeasonPanel = kind == MediaSelectionKind.SeasonFolder;
+        ShowBookRenamePanel = isBookFolder;
         ShowFolderRenamePanel = ShowMoviePanel || ShowSeriesPanel || ShowContainerCleanupPanel;
+        UpdateDocumentaryTreatmentUi(path);
 
         if (ShowCollectionPanel)
             await LoadMovieCollectionAsync(path, generation).ConfigureAwait(true);
@@ -767,13 +883,15 @@ public sealed partial class MainViewModel : ObservableObject
             await LoadSeasonAsync(path, generation).ConfigureAwait(true);
         else if (ShowContainerCleanupPanel)
             LoadContainerFolder(path);
+        else if (ShowBookRenamePanel)
+            LoadBookFolder(path);
         else
             ClearDetailContent();
 
         if (generation != _folderDetailLoadGeneration)
             return;
 
-        if (kind != MediaSelectionKind.None)
+        if (kind != MediaSelectionKind.None || IsBookCopyFolder(path, _settings))
         {
             ShowFolderFilesPanel = true;
             await LoadFolderFilesAsync(path, generation).ConfigureAwait(true);
@@ -792,6 +910,24 @@ public sealed partial class MainViewModel : ObservableObject
             return;
 
         RefreshSelectedNodeQuality();
+    }
+
+    [RelayCommand]
+    private void RecheckBusyFolder()
+    {
+        if (_selectedFolderPath is null)
+            return;
+
+        _ = NavigateToMediaFolderAsync(_selectedFolderPath);
+    }
+
+    private void UpdateTreeNodeBusyStatus(string path, MediaFolderReadinessResult readiness)
+    {
+        var node = FindTreeNodeByPath(path);
+        if (node is null)
+            return;
+
+        node.SetDownloadBusy(readiness.IsBusy, readiness.Message);
     }
 
     private async Task LoadFolderFilesAsync(string folderPath, int generation)
@@ -921,6 +1057,27 @@ public sealed partial class MainViewModel : ObservableObject
         LoadFolderNameTokens(
             folderPath,
             $"Collection container — rename folder or use Clean up folder: {Path.GetFileName(folderPath)}");
+    }
+
+    private void LoadBookFolder(string folderPath)
+    {
+        MovieTokens.Clear();
+        EpisodeRows.Clear();
+        MovieFileRows.Clear();
+        LoadNasDestinations(folderPath);
+
+        _suppressPreviewNameCallback = true;
+        _isPreviewNameManual = true;
+        _manualPreviewTitle = Path.GetFileName(folderPath);
+        PreviewName = _manualPreviewTitle;
+        _suppressPreviewNameCallback = false;
+
+        YearOverride = string.Empty;
+        MissingYearWarning = false;
+        MissingSubtitlesWarning = false;
+        MisplacedSubtitlesWarning = false;
+        MissingSubtitlesIgnored = false;
+        StatusMessage = $"Book folder: {Path.GetFileName(folderPath)} — edit the name and apply, or F2 / right-click Rename in the tree.";
     }
 
     private void LoadFolderNameTokens(string folderPath, string statusMessage)
@@ -1357,6 +1514,12 @@ public sealed partial class MainViewModel : ObservableObject
             return true;
         }
 
+        if (!string.IsNullOrEmpty(_settings.PcBooksPath)
+            && string.Equals(normalized, NormalizeFolderKey(_settings.PcBooksPath), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         return false;
     }
 
@@ -1383,6 +1546,18 @@ public sealed partial class MainViewModel : ObservableObject
             NormalizeFolderKey(node.FullPath),
             NormalizeFolderKey(_settings.PcSeriesPath),
             StringComparison.OrdinalIgnoreCase);
+
+    public bool IsPcBooksSyntheticRoot(FolderTreeNodeViewModel node) =>
+        node.IsSyntheticRoot
+        && !string.IsNullOrEmpty(_settings.PcBooksPath)
+        && string.Equals(
+            NormalizeFolderKey(node.FullPath),
+            NormalizeFolderKey(_settings.PcBooksPath),
+            StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsBookCopyFolder(string path, AppSettings settings) =>
+        MediaItemDetector.IsUnderBooksRoot(path, settings)
+        && !MediaItemDetector.IsBooksRoot(path, settings);
 
     public int CountCopiedCandidatesUnderRoot(string rootPath) =>
         GetCopiedCandidatesUnderRoot(rootPath).Count;
@@ -1583,10 +1758,18 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnPreviewNameChanged(string value)
     {
-        if (!_suppressPreviewNameCallback && ShowFolderRenamePanel)
+        if (_suppressPreviewNameCallback)
+            return;
+
+        if (ShowFolderRenamePanel)
         {
             _isPreviewNameManual = true;
             _manualPreviewTitle = MovieNamingBuilder.StripYearSuffixes(value);
+        }
+        else if (ShowBookRenamePanel)
+        {
+            _isPreviewNameManual = true;
+            _manualPreviewTitle = value;
         }
     }
 
@@ -1755,9 +1938,11 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var refTokens = MovieTokens.Select(t => t.Model).ToList();
         var excludedTerms = MovieTokens.Where(t => t.IsExcluded).Select(t => t.Text);
+        var seasonNumber = ResolveFolderSeasonNumber();
         foreach (var row in EpisodeRows)
         {
             row.ApplyExcludeFromReference(refTokens);
+            row.SetFolderSeasonNumber(seasonNumber);
             row.SetShowName(ShowName, _settings.ActiveNamingProfile);
             if (!row.IsPinned)
                 row.ApplyInferredEpisodeTitle(TvNamingBuilder.TryInferEpisodeTitle(row.SourcePath, excludedTerms));
@@ -1804,11 +1989,185 @@ public sealed partial class MainViewModel : ObservableObject
         if (row is null || !ShowSeasonPanel)
             return;
 
-        var context = SubtitleSearchQueryBuilder.FromEpisode(row.SourcePath, ShowName);
+        var context = SubtitleSearchQueryBuilder.FromEpisode(
+            row.SourcePath, ShowName, ResolveFolderSeasonNumber());
         await RunSubtitleDownloadFlowAsync(context, () =>
         {
             row.SetHasSubtitles(true);
         }).ConfigureAwait(true);
+    }
+
+    [RelayCommand]
+    private async Task EditSubtitlesForMovieAsync()
+    {
+        if (_selectedFolderPath is null || !ShowMoviePanel)
+            return;
+
+        var video = MediaItemDetector.GetPrimaryVideoFile(_selectedFolderPath, _settings);
+        if (video is null)
+        {
+            StatusMessage = "No video file found.";
+            return;
+        }
+
+        await OpenSubtitleEditorAsync(video).ConfigureAwait(true);
+        ReprobeMovieSubtitles(video);
+    }
+
+    [RelayCommand]
+    private async Task EditSubtitlesForEpisodeAsync(EpisodeRowViewModel? row)
+    {
+        if (row is null)
+            return;
+
+        await OpenSubtitleEditorAsync(row.SourcePath).ConfigureAwait(true);
+        ReprobeEpisodeSubtitles(row);
+    }
+
+    [RelayCommand]
+    private async Task EditSubtitlesForCollectionMovieAsync(MovieFileRowViewModel? row)
+    {
+        if (row is null)
+            return;
+
+        await OpenSubtitleEditorAsync(row.SourcePath).ConfigureAwait(true);
+        ReprobeCollectionMovieSubtitles(row);
+    }
+
+    [RelayCommand]
+    private async Task ManageEmbeddedSubtitlesForMovieAsync()
+    {
+        if (_selectedFolderPath is null || !ShowMoviePanel)
+            return;
+
+        var video = MediaItemDetector.GetPrimaryVideoFile(_selectedFolderPath, _settings);
+        if (video is null)
+        {
+            StatusMessage = "No video file found.";
+            return;
+        }
+
+        await OpenEmbeddedSubtitleDialogAsync(video).ConfigureAwait(true);
+        ReprobeMovieSubtitles(video);
+    }
+
+    [RelayCommand]
+    private async Task ManageEmbeddedSubtitlesForEpisodeAsync(EpisodeRowViewModel? row)
+    {
+        if (row is null)
+            return;
+
+        await OpenEmbeddedSubtitleDialogAsync(row.SourcePath).ConfigureAwait(true);
+        ReprobeEpisodeSubtitles(row);
+    }
+
+    [RelayCommand]
+    private async Task ManageEmbeddedSubtitlesForCollectionMovieAsync(MovieFileRowViewModel? row)
+    {
+        if (row is null)
+            return;
+
+        await OpenEmbeddedSubtitleDialogAsync(row.SourcePath).ConfigureAwait(true);
+        ReprobeCollectionMovieSubtitles(row);
+    }
+
+    private void ReprobeMovieSubtitles(string videoPath)
+    {
+        SubtitleDetector.InvalidateCache(videoPath);
+        QueueSubtitleProbe(videoPath, (has, misplaced) =>
+        {
+            MissingSubtitlesWarning = !has && !MissingSubtitlesIgnored;
+            MisplacedSubtitlesWarning = misplaced;
+        });
+    }
+
+    private void ReprobeEpisodeSubtitles(EpisodeRowViewModel row)
+    {
+        SubtitleDetector.InvalidateCache(row.SourcePath);
+        QueueSubtitleProbe(row.SourcePath, (has, misplaced) =>
+            ApplySubtitleProbeResult(row, has, misplaced));
+    }
+
+    private void ReprobeCollectionMovieSubtitles(MovieFileRowViewModel row)
+    {
+        SubtitleDetector.InvalidateCache(row.SourcePath);
+        QueueSubtitleProbe(row.SourcePath, (has, misplaced) =>
+            ApplySubtitleProbeResult(row, has, misplaced));
+    }
+
+    private async Task OpenSubtitleEditorAsync(string videoPath)
+    {
+        var colocated = SubtitleSidecarLocator.FindColocatedSidecars(videoPath, _settings);
+        var subfolder = SubtitleSidecarLocator.FindSubfolderSidecars(videoPath, _settings);
+        var srtPaths = colocated.Concat(subfolder)
+            .Where(p => Path.GetExtension(p).Equals(".srt", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (srtPaths.Count == 0)
+        {
+            var streams = await EmbeddedSubtitleProbe.ListStreamsAsync(videoPath).ConfigureAwait(true);
+            var textStreams = streams.Where(s => s.IsTextBased).ToList();
+            if (textStreams.Count == 0)
+            {
+                MessageBox.Show(
+                    "No editable subtitles found — no .srt sidecars and no text-based embedded streams.",
+                    "No editable subtitles",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var dlg = new EmbeddedSubtitleDialog(videoPath, streams)
+            {
+                Owner = Application.Current.MainWindow
+            };
+            dlg.ShowDialog();
+            LogActivity(ActivityCategory.Subtitle, ActivityLevel.Info,
+                $"Managed embedded subtitles for {Path.GetFileName(videoPath)}", path: videoPath);
+
+            srtPaths = dlg.ExtractedPaths;
+            if (srtPaths.Count == 0)
+                return;
+        }
+
+        var vm = new SubtitleEditorViewModel();
+        vm.SetSidecarPaths(srtPaths);
+        if (!vm.LoadFile(srtPaths[0]))
+        {
+            MessageBox.Show(vm.StatusMessage, "Failed to open subtitle editor", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        vm.SetVideoContext(videoPath, _settings, () => _settingsStore.Save(_settings));
+
+        var editorDlg = new SubtitleEditorWindow(vm) { Owner = Application.Current.MainWindow };
+        editorDlg.ShowDialog();
+
+        if (!vm.IsDirty)
+            LogActivity(ActivityCategory.Subtitle, ActivityLevel.Info, $"Edited subtitles for {Path.GetFileName(videoPath)}", path: vm.LoadedPath);
+    }
+
+    private async Task OpenEmbeddedSubtitleDialogAsync(string videoPath)
+    {
+        var streams = await EmbeddedSubtitleProbe.ListStreamsAsync(videoPath).ConfigureAwait(true);
+        if (streams.Count == 0)
+        {
+            MessageBox.Show(
+                "No embedded subtitle streams found in this video.",
+                "No embedded subtitles",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var dlg = new EmbeddedSubtitleDialog(videoPath, streams)
+        {
+            Owner = Application.Current.MainWindow
+        };
+        dlg.ShowDialog();
+        LogActivity(ActivityCategory.Subtitle, ActivityLevel.Info,
+            $"Managed embedded subtitles for {Path.GetFileName(videoPath)}", path: videoPath);
     }
 
     [RelayCommand]
@@ -2277,17 +2636,22 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        SeasonFolderName = snapshot.SeasonFolderName;
+        _folderSeasonNumber = snapshot.SeasonNumber
+            ?? TvNamingBuilder.TryResolveFolderSeasonNumber(snapshot.SeasonFolderName, seasonPath);
         ShowName = snapshot.ShowName;
         foreach (var t in snapshot.ReferenceTokens)
             MovieTokens.Add(CreateTokenViewModel(t));
 
         MissingSubtitlesIgnored = snapshot.MissingSubtitlesIgnored;
 
+        var seasonNumber = ResolveFolderSeasonNumber();
         foreach (var episode in snapshot.Episodes)
         {
             var row = new EpisodeRowViewModel(episode.FilePath, episode.Tokens);
             if (!row.IsPinned)
                 row.ApplyInferredEpisodeTitle(episode.InferredTitle);
+            row.SetFolderSeasonNumber(seasonNumber);
             row.SetShowName(ShowName, _settings.ActiveNamingProfile);
             row.SetMissingSubtitlesIgnored(episode.MissingSubtitlesIgnored);
             if (episode.HasSubtitles)
@@ -2303,7 +2667,7 @@ public sealed partial class MainViewModel : ObservableObject
                 ApplySubtitleProbeResult(r, has, misplaced))))
             .ToList());
 
-        SeasonFolderName = snapshot.SeasonFolderName;
+        ApplyFolderSeasonToEpisodeRows();
         LoadNasDestinations(seasonPath);
         StatusMessage = $"Season: {EpisodeRows.Count} episodes";
     }
@@ -2321,6 +2685,7 @@ public sealed partial class MainViewModel : ObservableObject
         List<Token> ReferenceTokens,
         string ShowName,
         string SeasonFolderName,
+        int? SeasonNumber,
         bool MissingSubtitlesIgnored);
 
     private static SeasonLoadSnapshot BuildSeasonLoadSnapshot(string seasonPath, AppSettings settings)
@@ -2330,7 +2695,7 @@ public sealed partial class MainViewModel : ObservableObject
             .ToList();
 
         if (files.Count == 0)
-            return new SeasonLoadSnapshot([], [], string.Empty, string.Empty, false);
+            return new SeasonLoadSnapshot([], [], string.Empty, string.Empty, null, false);
 
         var firstStem = Path.GetFileNameWithoutExtension(files[0]);
         var showName = TvNamingBuilder.InferShowNameFromFileName(firstStem);
@@ -2356,35 +2721,63 @@ public sealed partial class MainViewModel : ObservableObject
                 SubtitleSidecarLocator.HasMisplacedSubtitles(file, settings)));
         }
 
+        var originalFolderName = Path.GetFileName(seasonPath);
         var seasonFolderName = TvNamingBuilder.SuggestSeasonFolderName(
-            Path.GetFileName(seasonPath),
+            originalFolderName,
             showName,
             settings.ActiveNamingProfile,
             files.Select(Path.GetFileName));
+        var seasonNumber = TvNamingBuilder.TryResolveFolderSeasonNumber(originalFolderName)
+            ?? TvNamingBuilder.TryResolveFolderSeasonNumber(seasonFolderName);
 
         return new SeasonLoadSnapshot(
             episodes,
             refTokens,
             showName,
             seasonFolderName,
+            seasonNumber,
             SubtitleIgnoreService.IsPathIgnored(seasonPath, settings));
     }
 
     partial void OnShowNameChanged(string value)
     {
-        foreach (var row in EpisodeRows)
-            row.SetShowName(value, _settings.ActiveNamingProfile);
+        if (ShowSeasonPanel && !string.IsNullOrWhiteSpace(value))
+        {
+            var seasonNumber = ResolveFolderSeasonNumber()
+                ?? TvNamingBuilder.TryInferSeasonNumberFromFileNames(EpisodeRows.Select(r => r.OriginalFileName));
+            if (seasonNumber is not null)
+                SeasonFolderName = TvNamingBuilder.BuildSeasonFolderName(value, seasonNumber.Value, _settings.ActiveNamingProfile);
+        }
 
-        if (!ShowSeasonPanel || string.IsNullOrWhiteSpace(value))
+        ApplyFolderSeasonToEpisodeRows();
+    }
+
+    partial void OnSeasonFolderNameChanged(string value)
+    {
+        if (!ShowSeasonPanel)
             return;
 
-        var seasonNumber = TvNamingBuilder.TryParseSeasonNumber(SeasonFolderName)
-            ?? (_selectedFolderPath is not null
-                ? TvNamingBuilder.TryParseSeasonNumber(Path.GetFileName(_selectedFolderPath))
-                : null)
-            ?? TvNamingBuilder.TryInferSeasonNumberFromFileNames(EpisodeRows.Select(r => r.OriginalFileName));
-        if (seasonNumber is not null)
-            SeasonFolderName = TvNamingBuilder.BuildSeasonFolderName(value, seasonNumber.Value, _settings.ActiveNamingProfile);
+        var parsed = TvNamingBuilder.TryResolveFolderSeasonNumber(value, _selectedFolderPath);
+        if (parsed is not null)
+            _folderSeasonNumber = parsed;
+
+        ApplyFolderSeasonToEpisodeRows();
+    }
+
+    private int? ResolveFolderSeasonNumber()
+    {
+        return TvNamingBuilder.TryResolveFolderSeasonNumber(SeasonFolderName, _selectedFolderPath)
+            ?? _folderSeasonNumber;
+    }
+
+    private void ApplyFolderSeasonToEpisodeRows()
+    {
+        var seasonNumber = ResolveFolderSeasonNumber();
+        foreach (var row in EpisodeRows)
+        {
+            row.SetFolderSeasonNumber(seasonNumber);
+            row.SetShowName(ShowName, _settings.ActiveNamingProfile);
+        }
     }
 
     [RelayCommand]
@@ -2392,6 +2785,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (ShowSeriesPanel || ShowContainerCleanupPanel)
             ApplyShowFolderInternal(advanceToNext: true);
+        else if (ShowBookRenamePanel)
+            ApplyBookFolderInternal(advanceToNext: true);
         else if (ShowCollectionPanel)
             AdvanceCollectionMovie();
         else
@@ -2405,6 +2800,8 @@ public sealed partial class MainViewModel : ObservableObject
             ApplyMovieInternal(advanceToNext: true);
         else if (ShowSeriesPanel || ShowContainerCleanupPanel)
             ApplyShowFolderInternal(advanceToNext: true);
+        else if (ShowBookRenamePanel)
+            ApplyBookFolderInternal(advanceToNext: true);
         else if (ShowCollectionPanel)
             AdvanceCollectionMovie();
         else if (ShowSeasonPanel)
@@ -2675,6 +3072,73 @@ public sealed partial class MainViewModel : ObservableObject
         if (!advanceToNext)
         {
             LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed {label} to {baseName}", path: newPath);
+            return;
+        }
+
+        var nextPath = FolderTreeNavigator.GetAdjacentMediaFolder(newPath, 1);
+        if (nextPath is not null)
+        {
+            NavigateToMediaFolder(nextPath);
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} → next", path: newPath);
+        }
+        else
+        {
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed to {baseName} (last in folder)", path: newPath);
+            RequestFocusTree?.Invoke();
+        }
+    }
+
+    private void ApplyBookFolderInternal(bool advanceToNext)
+    {
+        if (_selectedFolderPath is null || !ShowBookRenamePanel)
+            return;
+
+        var baseName = PathSanitizer.SanitizeFileName(PreviewName.Trim());
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            MessageBox.Show("Folder name cannot be empty.", "Rename", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var oldPath = _selectedFolderPath;
+        var plan = _folderOperationService.PlanRename(oldPath, baseName, _settings);
+        if (!plan.IsValid)
+        {
+            MessageBox.Show(plan.ErrorMessage, "Rename folder", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!RenamePathOperations.NeedsRename(plan.SourcePath!, plan.TargetPath!))
+        {
+            if (advanceToNext)
+                NavigateToAdjacentMediaFolder(1);
+            return;
+        }
+
+        var result = _folderOperationService.ExecuteRename(plan);
+        if (!result.Success)
+        {
+            MessageBox.Show(result.ErrorMessage, "Rename failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Error, "Book folder rename failed", result.ErrorMessage, oldPath, updateStatus: false);
+            return;
+        }
+
+        if (result.Batch is not null)
+        {
+            _undoService.Record(result.Batch);
+            CanUndo = _undoService.CanUndo;
+            SaveSessionState();
+        }
+
+        var newPath = result.NewPath!;
+        PreviewName = baseName;
+        MigrateStagingAfterRename(oldPath, newPath);
+        StageFolderForCopy(newPath);
+        RefreshParentAndSelect(newPath);
+
+        if (!advanceToNext)
+        {
+            LogActivity(ActivityCategory.Rename, ActivityLevel.Info, $"Renamed book folder to {baseName}", path: newPath);
             return;
         }
 
@@ -3117,7 +3581,7 @@ public sealed partial class MainViewModel : ObservableObject
             MessageBox.Show(
                 sources.Count > 1
                     ? "No copyable folders in the current selection. Select movie, show, or season folders."
-                    : "No movie or season folders found to copy. Select the Movies/Series root or a media folder.",
+                    : "No movie, season, or book folders found to copy. Select a library root or a media/book folder.",
                 "Copy to NAS", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -3309,6 +3773,7 @@ public sealed partial class MainViewModel : ObservableObject
         var moviesPc = NormalizePath(_settings.PcMoviesPath);
         var documentariesPc = NormalizePath(_settings.PcDocumentariesPath);
         var seriesPc = NormalizePath(_settings.PcSeriesPath);
+        var booksPc = NormalizePath(_settings.PcBooksPath);
 
         if (!string.IsNullOrEmpty(moviesPc)
             && first.StartsWith(moviesPc, StringComparison.OrdinalIgnoreCase)
@@ -3324,6 +3789,11 @@ public sealed partial class MainViewModel : ObservableObject
             && first.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase)
             && folders.Count > 1)
             return seriesPc;
+
+        if (!string.IsNullOrEmpty(booksPc)
+            && first.StartsWith(booksPc, StringComparison.OrdinalIgnoreCase)
+            && folders.Count > 1)
+            return booksPc;
 
         return Directory.GetParent(first)?.FullName;
     }
@@ -3347,6 +3817,7 @@ public sealed partial class MainViewModel : ObservableObject
             ShowMoviePanel = false;
             ShowSeriesPanel = false;
             ShowFolderRenamePanel = false;
+            ShowBookRenamePanel = false;
             ShowSeasonPanel = false;
             ShowCollectionPanel = false;
             MovieTokens.Clear();
@@ -3575,6 +4046,10 @@ public sealed partial class MainViewModel : ObservableObject
     private void DeleteAllCopiedSeries(FolderTreeNodeViewModel? target) =>
         DeleteAllCopiedUnderRoot(target, "series");
 
+    [RelayCommand]
+    private void DeleteAllCopiedBooks(FolderTreeNodeViewModel? target) =>
+        DeleteAllCopiedUnderRoot(target, "book");
+
     private void DeleteAllCopiedUnderRoot(FolderTreeNodeViewModel? target, string itemKind)
     {
         if (!IsPcLibraryActive || target is null)
@@ -3585,6 +4060,7 @@ public sealed partial class MainViewModel : ObservableObject
             "movie" => IsPcMoviesSyntheticRoot(target),
             "documentary" => IsPcDocumentariesSyntheticRoot(target),
             "series" => IsPcSeriesSyntheticRoot(target),
+            "book" => IsPcBooksSyntheticRoot(target),
             _ => false
         };
         if (!isValidRoot)
@@ -3596,6 +4072,8 @@ public sealed partial class MainViewModel : ObservableObject
                 "No movies are marked as copied on NAS.", "Delete copied movies"),
             "documentary" => ("documentary", "documentaries",
                 "No documentaries are marked as copied on NAS.", "Delete copied documentaries"),
+            "book" => ("book", "books",
+                "No books are marked as copied on NAS.", "Delete copied books"),
             _ => ("series", "series",
                 "No series are marked as copied on NAS.", "Delete copied series")
         };
@@ -3926,16 +4404,53 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenSettings()
     {
+        var previousSettings = CloneSettingsForNasCompare(_settings);
         var dlg = new SettingsWindow(_settingsStore, _settings);
-        if (dlg.ShowDialog() == true)
+        if (dlg.ShowDialog() != true)
+            return;
+
+        var nextSettings = dlg.Settings;
+        try
         {
-            _settings = dlg.Settings;
-            ClearNasDestinationCache();
-            LoadSettingsAndTree();
-            if (_selectedFolderPath is not null)
-                _ = SelectFolderAsync(_selectedFolderPath);
+            SessionPathUpdater.RemapNasRoots(
+                previousSettings,
+                nextSettings,
+                _sessionState,
+                _nasParentOverrides);
         }
+        catch
+        {
+            // Migration must not block applying newly saved settings.
+        }
+
+        _settings = nextSettings;
+        _lastNasSelectedPath = _sessionState.LastNasSelectedPath;
+        _settingsStore.Save(_settings);
+        ClearNasDestinationCache();
+        SaveSessionState();
+        LoadSettingsAndTree();
+
+        if (dlg.SaveWarnings.Count > 0)
+        {
+            MessageBox.Show(
+                string.Join(Environment.NewLine, dlg.SaveWarnings),
+                "Path warnings",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        if (_selectedFolderPath is not null)
+            _ = SelectFolderAsync(_selectedFolderPath);
     }
+
+    private static AppSettings CloneSettingsForNasCompare(AppSettings settings) =>
+        new()
+        {
+            NasMoviesPath = settings.NasMoviesPath,
+            NasDocumentariesPath = settings.NasDocumentariesPath,
+            NasShowsPath = settings.NasShowsPath,
+            NasBooksPath = settings.NasBooksPath
+        };
 
     [RelayCommand]
     private async Task ExpandNode(FolderTreeNodeViewModel? node)
@@ -4054,12 +4569,14 @@ public sealed partial class MainViewModel : ObservableObject
         {
             node.BadgeText = string.Empty;
             node.StatusToolTip = string.Empty;
+            node.SetDownloadBusy(false);
             return;
         }
 
         var kind = ResolveSelectionKind(node);
+        var isBookFolder = IsBookCopyFolder(node.FullPath, _settings);
 
-        if (kind != MediaSelectionKind.None)
+        if (kind != MediaSelectionKind.None || isBookFolder)
         {
             if (IsPcLibraryActive && !deferHeavyWork)
             {
@@ -4068,6 +4585,9 @@ public sealed partial class MainViewModel : ObservableObject
                 node.NasStatus = comparison.Status;
                 node.BadgeText = comparison.BadgeText;
                 node.StatusToolTip = comparison.Message;
+
+                var readiness = _folderReadinessService.ProbeQuick(node.FullPath, _settings);
+                node.SetDownloadBusy(readiness.IsBusy, readiness.Message);
             }
             else
             {
@@ -4079,6 +4599,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             node.BadgeText = string.Empty;
             node.StatusToolTip = string.Empty;
+            if (IsPcLibraryActive && !deferHeavyWork)
+            {
+                var readiness = _folderReadinessService.ProbeQuick(node.FullPath, _settings);
+                node.SetDownloadBusy(readiness.IsBusy, readiness.Message);
+            }
         }
 
         if (!deferHeavyWork && IsPcLibraryActive)
@@ -4133,17 +4658,22 @@ public sealed partial class MainViewModel : ObservableObject
                 var kind = entry.SelectionKind ?? MediaSelectionKind.None;
                 NasComparisonResult? comparison = null;
                 var syncIssues = MediaFolderIssue.None;
+                MediaFolderReadinessResult readiness = MediaFolderReadinessResult.Ready;
+                var isBookFolder = IsBookCopyFolder(entry.FullPath, _settings);
 
-                if (kind != MediaSelectionKind.None)
+                if (kind != MediaSelectionKind.None || isBookFolder)
                 {
                     _nasParentOverrides.TryGetValue(NormalizeFolderKey(entry.FullPath), out var nasParent);
                     comparison = _nasComparisonService.Compare(entry.FullPath, _settings, nasParent);
                 }
 
+                if (!entry.IsLooseMovieFile)
+                    readiness = _folderReadinessService.ProbeQuick(entry.FullPath, _settings);
+
                 if (kind is MediaSelectionKind.MovieFolder or MediaSelectionKind.SeasonFolder)
                     syncIssues = _folderHealthService.ScanSyncIssues(entry.FullPath, kind, _settings);
 
-                return (entry.FullPath, comparison, syncIssues, kind, entry.HasSubdirectories);
+                return (entry.FullPath, comparison, syncIssues, kind, entry.HasSubdirectories, readiness);
             }).ToList()).ConfigureAwait(false);
 
         if (!IsCurrentLoadChildren(path, loadGeneration) || healthGeneration != _treeHealthGeneration)
@@ -4154,7 +4684,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (!IsPcLibraryActive)
                 return;
 
-            foreach (var (fullPath, comparison, syncIssues, kind, hasSubdirectories) in results)
+            foreach (var (fullPath, comparison, syncIssues, kind, hasSubdirectories, readiness) in results)
             {
                 var child = parent.Children.FirstOrDefault(c =>
                     string.Equals(c.FullPath, fullPath, StringComparison.OrdinalIgnoreCase));
@@ -4168,6 +4698,7 @@ public sealed partial class MainViewModel : ObservableObject
                     child.StatusToolTip = comparison.Message;
                 }
 
+                child.SetDownloadBusy(readiness.IsBusy, readiness.Message);
                 child.SetSyncQualityIssues(syncIssues);
 
                 if (kind is MediaSelectionKind.MovieFolder or MediaSelectionKind.SeasonFolder)
@@ -4181,11 +4712,12 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
-    private static bool ShouldScanDescendantQuality(
+    private bool ShouldScanDescendantQuality(
         FolderTreeNodeViewModel node,
         MediaSelectionKind kind,
         bool? hasSubdirectories = null) =>
         !node.IsSyntheticRoot
+        && !MediaItemDetector.IsUnderBooksRoot(node.FullPath, _settings)
         && (kind is MediaSelectionKind.None or MediaSelectionKind.ShowFolder
             || (hasSubdirectories ?? Directory.GetDirectories(node.FullPath).Length > 0));
 

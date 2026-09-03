@@ -48,7 +48,7 @@ public sealed class NasComparisonService
                 return Error(sourcePath, "Source is not under a configured PC media path.");
 
             var destination = NasPathMapper.ResolveNasDestinationFolder(sourcePath, settings, nasParentOverride);
-            var sourceFiles = GetTransferFiles(sourcePath, settings);
+            var sourceFiles = TransferFileSelector.GetTransferFiles(sourcePath, settings);
             var sourceBytes = sourceFiles.Sum(f => new FileInfo(f).Length);
 
             if (!Directory.Exists(destination))
@@ -64,10 +64,7 @@ public sealed class NasComparisonService
                 };
             }
 
-            var destFiles = Directory.GetFiles(destination, "*", SearchOption.AllDirectories)
-                .Where(f => MediaItemDetector.IsVideoFile(f, settings)
-                    || MediaItemDetector.IsSidecarFile(f, settings))
-                .ToList();
+            var destFiles = TransferFileSelector.GetTransferFiles(destination, settings);
             var destBytes = destFiles.Sum(f => new FileInfo(f).Length);
 
             var status = sourceFiles.Count == destFiles.Count && sourceBytes == destBytes
@@ -97,17 +94,6 @@ public sealed class NasComparisonService
         {
             return Error(sourcePath, ex.Message);
         }
-    }
-
-    private static List<string> GetTransferFiles(string folder, AppSettings settings)
-    {
-        if (!Directory.Exists(folder))
-            return [];
-
-        return Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
-            .Where(f => MediaItemDetector.IsVideoFile(f, settings)
-                || MediaItemDetector.IsSidecarFile(f, settings))
-            .ToList();
     }
 
     private static NasComparisonResult Error(string sourcePath, string message) =>

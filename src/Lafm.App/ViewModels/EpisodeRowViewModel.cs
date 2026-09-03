@@ -36,6 +36,7 @@ public sealed partial class EpisodeRowViewModel : ObservableObject
 
     private string _showName = string.Empty;
     private NamingProfile _namingProfile = NamingProfile.Default;
+    private int? _folderSeasonNumber;
     private bool _suppressTitleUpdate;
 
     [ObservableProperty]
@@ -57,6 +58,12 @@ public sealed partial class EpisodeRowViewModel : ObservableObject
         if (namingProfile is not null)
             _namingProfile = namingProfile;
         RefreshPreview(showName);
+    }
+
+    public void SetFolderSeasonNumber(int? seasonNumber)
+    {
+        _folderSeasonNumber = seasonNumber;
+        RefreshPreview(_showName);
     }
 
     [ObservableProperty]
@@ -102,7 +109,7 @@ public sealed partial class EpisodeRowViewModel : ObservableObject
 
     public void RefreshPreview(string showName)
     {
-        var code = TvNamingBuilder.TryParseEpisodeCode(OriginalFileName);
+        var code = TvNamingBuilder.TryParseEpisodeCode(OriginalFileName, _folderSeasonNumber);
         if (code is null)
         {
             PreviewName = OriginalFileName;

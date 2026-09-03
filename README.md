@@ -25,6 +25,29 @@ LAFM searches by file hash first (most accurate), then falls back to title/year 
 
 Downloaded sidecars are renamed and copied to NAS with the rest of the folder.
 
+## Subtitle editor
+
+Fix typos in `.srt` subtitle files without leaving LAFM.
+
+1. Select a movie or episode that has an `.srt` sidecar (colocated or in a subtitle subfolder).
+2. Click **Edit subtitles…** in the movie panel, or the **✎** button in the Subs column of an episode or collection row.
+3. The editor opens a cue list with index, timestamps (read-only), and editable text.
+4. Use **Find / Replace / Replace all** to fix recurring typos. Toggle **Match case** as needed.
+5. Misspelled words are underlined in red via Windows spell-check. Select the spell-check language from the dropdown (detected from the file suffix, e.g. `.en.srt` → `en-US`).
+6. Press **Ctrl+S** to save, or close the window (you will be prompted if there are unsaved changes).
+
+**Notes:**
+- Only `.srt` files can be edited. `.vtt`/`.ass` files are not supported in the editor.
+- Files are saved as UTF-8. Legacy encodings (Windows-1252) are detected on load.
+- Spell-check red underlines require the Windows language pack for that language to be installed. SRT formatting tags like `<i>` may produce false positives.
+- If multiple `.srt` sidecars exist for the same video, use the file dropdown to switch between them.
+
+**Embedded subtitles:** If a video has no `.srt` sidecars but has embedded subtitle streams, clicking **Edit subtitles…** will offer to extract them first. You can also click **Manage embedded subs…** (or the **⚙** button in rows) to directly manage embedded streams:
+
+- **Extract** text-based embedded streams (SRT, ASS, WebVTT, etc.) as `.srt` sidecar files next to the video. Bitmap subtitles (PGS, VobSub) cannot be extracted to `.srt`.
+- **Delete** unwanted embedded subtitle streams (e.g. languages you don't speak) by remuxing the video. Video and audio are copied without re-encoding, so quality is preserved and the operation is fast.
+- Requires [FFmpeg](https://ffmpeg.org/download.html) (`ffmpeg.exe` on PATH, typically installed alongside `ffprobe`).
+
 ## Build and run
 
 ```powershell
@@ -53,6 +76,10 @@ dotnet run --project src/Lafm.App/Lafm.App.csproj
 3. Adjust **Year** if needed. A warning appears if year is missing; you can still apply.
 4. **Apply rename** — folder and video file (and matching `.srt`/`.nfo` sidecars) are renamed, then the next title in the folder is selected automatically.
 5. Select the folder and click **Copy to NAS**. Files are copied and size-verified. Local files are left in place.
+
+Folders still being downloaded (incomplete `.part` / `.!qB` files, or videos locked by another program) show a **busy** badge in the tree and a “Download in progress” panel instead of the rename UI. Use **Check again** after the download finishes.
+
+**Documentaries** also supports multi-episode titles: folders with `S01E01` or bare `E01`/`E02` episode markers open the season rename UI automatically. For edge cases, use **Treat folder as** (Auto / Movie / Series) at the top of the detail panel — the choice applies to that top-level Documentaries folder and is saved in settings.
 
 ### Keyboard shortcuts (movies / documentaries)
 

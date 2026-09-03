@@ -16,6 +16,14 @@
             <StackPanel>
                 <TextBlock Style="{StaticResource LafmHintText}" TextWrapping="Wrap" LineHeight="20"
                            Text="Ctrl+Enter — Apply rename and jump to next title&#x0a;Enter (tree focused) — Same as Ctrl+Enter&#x0a;Ctrl+Up / Ctrl+Down — Previous / next title without applying&#x0a;Space — Toggle focused token&#x0a;Left / Right — Move token focus&#x0a;1–9 — Toggle token 1–9&#x0a;B — Add/remove focused token from blacklist&#x0a;F2 — Edit suggested name&#x0a;Ctrl+R — Reset name from tokens&#x0a;Ctrl+Z — Undo last rename batch&#x0a;Esc (in name field) — Focus folder tree&#x0a;F1 — Open this shortcuts reference"/>
+                <TextBlock Style="{StaticResource LafmSectionLabel}" Margin="0,12,0,4"
+                           Text="Books / comics"/>
+                <TextBlock Style="{StaticResource LafmHintText}" TextWrapping="Wrap" LineHeight="20"
+                           Text="F2 (tree) — Rename selected folder&#x0a;F2 (detail) — Focus folder name&#x0a;Ctrl+Enter — Apply rename and jump to next sibling&#x0a;↑ / ↓ — Previous / next folder&#x0a;Right-click → Rename — Same as F2 in the tree"/>
+                <TextBlock Style="{StaticResource LafmSectionLabel}" Margin="0,12,0,4"
+                           Text="Subtitle editor shortcuts"/>
+                <TextBlock Style="{StaticResource LafmHintText}" TextWrapping="Wrap" LineHeight="20"
+                           Text="Ctrl+S — Save&#x0a;Ctrl+F — Find next"/>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

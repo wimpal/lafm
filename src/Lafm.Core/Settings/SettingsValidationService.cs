@@ -21,13 +21,16 @@ public sealed class SettingsValidationService
             ValidateReadableDirectory("PC Movies", settings.PcMoviesPath),
             ValidateReadableDirectory("PC Documentaries", settings.PcDocumentariesPath),
             ValidateReadableDirectory("PC Series", settings.PcSeriesPath),
+            ValidateReadableDirectory("PC Books", settings.PcBooksPath),
             ValidateWritableDirectory("NAS Movies", settings.NasMoviesPath),
             ValidateWritableDirectory("NAS Documentaries", settings.NasDocumentariesPath),
             ValidateWritableDirectory("NAS Shows", settings.NasShowsPath),
+            ValidateWritableDirectory("NAS Books", settings.NasBooksPath),
             ValidateExtensions("Video extensions", settings.VideoExtensions),
             ValidateExtensions("Sidecar extensions", settings.SidecarExtensions),
             ValidateRobocopy(),
             ValidateFfprobe(),
+            ValidateFfmpeg(),
             ValidateOpenSubtitles(settings)
         };
 
@@ -99,6 +102,14 @@ public sealed class SettingsValidationService
             ? new("ffprobe", SettingsValidationSeverity.Ok, "Available for embedded subtitle detection.")
             : new("ffprobe", SettingsValidationSeverity.Warning,
                 "ffprobe.exe was not found on PATH. Only external .srt/.vtt sidecars can be detected.");
+    }
+
+    private static SettingsValidationItem ValidateFfmpeg()
+    {
+        return Subtitles.EmbeddedSubtitleProbe.IsFfmpegAvailable()
+            ? new("ffmpeg", SettingsValidationSeverity.Ok, "Available for embedded subtitle extraction and removal.")
+            : new("ffmpeg", SettingsValidationSeverity.Warning,
+                "ffmpeg.exe was not found on PATH. Embedded subtitle extraction and removal will be unavailable.");
     }
 
     private static SettingsValidationItem ValidateOpenSubtitles(AppSettings settings)

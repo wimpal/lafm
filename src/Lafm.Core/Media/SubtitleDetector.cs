@@ -90,6 +90,15 @@ public static class SubtitleDetector
         }
     }
 
+    public static void InvalidateCache(string videoPath)
+    {
+        var keysToRemove = EmbeddedCache.Keys
+            .Where(k => k.StartsWith(Path.GetFullPath(videoPath), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var key in keysToRemove)
+            EmbeddedCache.TryRemove(key, out _);
+    }
+
     private static string BuildCacheKey(string videoPath)
     {
         var info = new FileInfo(videoPath);

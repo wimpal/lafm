@@ -57,9 +57,11 @@ public sealed class SettingsStore
             ("PC Movies", settings.PcMoviesPath),
             ("PC Documentaries", settings.PcDocumentariesPath),
             ("PC Series", settings.PcSeriesPath),
+            ("PC Books", settings.PcBooksPath),
             ("NAS Movies", settings.NasMoviesPath),
             ("NAS Documentaries", settings.NasDocumentariesPath),
-            ("NAS Shows", settings.NasShowsPath)
+            ("NAS Shows", settings.NasShowsPath),
+            ("NAS Books", settings.NasBooksPath)
         })
         {
             if (string.IsNullOrWhiteSpace(path))

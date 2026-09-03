@@ -143,13 +143,13 @@ public sealed class RobocopyTransferService
 
     public static long MeasureFolderTransferBytes(string sourceFolder, AppSettings settings)
     {
-        var files = GetTransferFiles(sourceFolder, settings);
+        var files = TransferFileSelector.GetTransferFiles(sourceFolder, settings);
         return files.Sum(f => new FileInfo(f).Length);
     }
 
     private static TransferJobPlan CreateJobPlan(string sourceFolder, AppSettings settings)
     {
-        var files = GetTransferFiles(sourceFolder, settings);
+        var files = TransferFileSelector.GetTransferFiles(sourceFolder, settings);
         var sourceFileSizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         long bytesTotal = 0;
         foreach (var file in files)
@@ -200,12 +200,12 @@ public sealed class RobocopyTransferService
         if (NasPathMapper.GetNasRoot(sourceFolder, settings) is null)
         {
             Report(progress, TransferPhase.Failed, 0, 0,
-                "Path is not under configured PC Movies, Documentaries, or Series folder.",
+                "Path is not under a configured PC library folder.",
                 currentFolderName: folderName, jobIndex: jobIndex, jobCount: jobCount,
                 jobTypeLabel: jobTypeLabel, batch: batch, batchBytesCompleted: batchBytesAtJobStart);
             results.Add(new TransferItemResult(
                 sourceFolder, string.Empty, false,
-                "Path is not under configured PC Movies, Documentaries, or Series folder."));
+                "Path is not under a configured PC library folder."));
             return results;
         }
 
@@ -245,7 +245,7 @@ public sealed class RobocopyTransferService
 
         if (filesTotal == 0)
         {
-            ReportJobPhase(TransferPhase.Failed, 0, $"No video or sidecar files found in \"{folderName}\".");
+            ReportJobPhase(TransferPhase.Failed, 0, $"No files found to copy in \"{folderName}\".");
             return results;
         }
 
@@ -603,18 +603,4 @@ public sealed class RobocopyTransferService
             BytesPerSecond = phase is TransferPhase.Copying or TransferPhase.Finalizing ? speed : 0
         });
     }
-
-    private static List<string> GetTransferFiles(string folder, AppSettings settings)
-    {
-        var files = new List<string>();
-        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
-        {
-            if (MediaItemDetector.IsVideoFile(file, settings)
-                || MediaItemDetector.IsSidecarFile(file, settings))
-                files.Add(file);
-        }
-
-        return files;
-    }
-
 }

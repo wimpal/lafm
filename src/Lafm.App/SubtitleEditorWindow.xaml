@@ -1,0 +1,122 @@
+<Window x:Class="Lafm.App.SubtitleEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Lafm.App.ViewModels"
+        xmlns:conv="clr-namespace:Lafm.App.Converters"
+        Title="{Binding Title}" Height="640" Width="920"
+        Icon="/Assets/lafm-icon.ico"
+        Background="{StaticResource LafmWindowBrush}"
+        FontFamily="Segoe UI Variable, Segoe UI"
+        FontSize="{StaticResource LafmFontSizeBody}"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip"
+        Closing="OnClosing">
+    <Window.Resources>
+        <conv:StringEmptyToVisibilityConverter x:Key="EmptyToVisible"/>
+        <Style x:Key="CueMenuItemButton" TargetType="Button" BasedOn="{StaticResource LafmToolbarButton}">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Foreground" Value="{StaticResource LafmForegroundBrush}"/>
+        </Style>
+    </Window.Resources>
+    <Window.InputBindings>
+        <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding SaveCommand}"/>
+        <KeyBinding Key="F" Modifiers="Ctrl" Command="{Binding FindNextCommand}"/>
+        <KeyBinding Key="Delete" Modifiers="Ctrl" Command="{Binding DeleteSelectedCueCommand}"/>
+    </Window.InputBindings>
+    <Grid>
+    <DockPanel Margin="12">
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}"
+                   Style="{StaticResource LafmHintText}" Margin="0,8,0,0"/>
+
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <DockPanel Margin="0,0,0,6">
+                <TextBlock Text="File:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox ItemsSource="{Binding SidecarPaths}"
+                          SelectedItem="{Binding SelectedSidecarPath}"
+                          DockPanel.Dock="Left" MinWidth="300"/>
+                <TextBlock Text="Spell-check:" VerticalAlignment="Center" Margin="16,0,6,0"/>
+                <ComboBox x:Name="LanguageCombo" ItemsSource="{Binding AvailableLanguages}"
+                          SelectedItem="{Binding SelectedLanguage}"
+                          Width="100"/>
+                <TextBlock Text="Red underlines need the Windows language pack."
+                           Style="{StaticResource LafmHintText}" VerticalAlignment="Center"
+                           Margin="8,0,0,0"/>
+            </DockPanel>
+            <DockPanel>
+                <Button Content="Save" Command="{Binding SaveCommand}" DockPanel.Dock="Right"
+                        Style="{StaticResource LafmPrimaryButton}" Margin="8,0,0,0"/>
+                <Button Content="Delete cue" Command="{Binding DeleteSelectedCueCommand}" DockPanel.Dock="Right"
+                        Margin="4,0,0,0" ToolTip="Ctrl+Delete"/>
+                <Button Content="Next error" Click="OnNextSpellingError" DockPanel.Dock="Right"
+                        Margin="4,0,0,0"/>
+                <Button Content="Replace all" Command="{Binding ReplaceAllCommand}" DockPanel.Dock="Right"
+                        Margin="4,0,0,0"/>
+                <Button Content="Replace" Command="{Binding ReplaceCurrentCommand}" DockPanel.Dock="Right"
+                        Margin="4,0,0,0"/>
+                <Button Content="Find next" Command="{Binding FindNextCommand}" DockPanel.Dock="Right"
+                        Margin="4,0,0,0"/>
+                <CheckBox Content="Match case" IsChecked="{Binding MatchCase}"
+                          VerticalAlignment="Center" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                <Grid Width="160" Margin="0,0,4,0">
+                    <TextBox x:Name="FindBox" Text="{Binding FindText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Find…" IsHitTestVisible="False" VerticalAlignment="Center" Margin="6,0"
+                               Foreground="{StaticResource LafmMutedBrush}" FontStyle="Italic"
+                               Visibility="{Binding FindText, Converter={StaticResource EmptyToVisible}}"/>
+                </Grid>
+                <Grid Width="160" Margin="0,0,4,0">
+                    <TextBox Text="{Binding ReplaceText, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Replace…" IsHitTestVisible="False" VerticalAlignment="Center" Margin="6,0"
+                               Foreground="{StaticResource LafmMutedBrush}" FontStyle="Italic"
+                               Visibility="{Binding ReplaceText, Converter={StaticResource EmptyToVisible}}"/>
+                </Grid>
+            </DockPanel>
+        </StackPanel>
+
+        <TextBox x:Name="SpellProbe" SpellCheck.IsEnabled="True"
+                 Visibility="Collapsed" Width="0" Height="0"/>
+
+        <DataGrid x:Name="CueGrid" ItemsSource="{Binding CueRows}" AutoGenerateColumns="False"
+                  CanUserAddRows="False" CanUserDeleteRows="False"
+                  EnableRowVirtualization="True"
+                  SelectedIndex="{Binding SelectedCueIndex, Mode=TwoWay}"
+                  SelectionMode="Single" SelectionUnit="FullRow"
+                  HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                  RowHeight="NaN"
+                  Margin="0,4,0,0">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="50" IsReadOnly="True"/>
+                <DataGridTextColumn Header="Start" Binding="{Binding Start}" Width="110" IsReadOnly="True"/>
+                <DataGridTextColumn Header="End" Binding="{Binding End}" Width="110" IsReadOnly="True"/>
+                <DataGridTemplateColumn Header="Text" Width="*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                                     SpellCheck.IsEnabled="True"
+                                     BorderThickness="0" Background="Transparent"
+                                     AcceptsReturn="True" TextWrapping="Wrap"
+                                     Padding="4,2"
+                                     Loaded="CueTextBox_Loaded"
+                                     PreviewMouseRightButtonUp="CueTextBox_PreviewMouseRightButtonUp"/>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+    <Popup x:Name="CueMenuPopup"
+           AllowsTransparency="True"
+           StaysOpen="False"
+           Placement="MousePoint">
+        <Border Background="{StaticResource LafmSurfaceBrush}"
+                BorderBrush="{StaticResource LafmBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource LafmCornerRadius}"
+                Padding="4"
+                MinWidth="180">
+            <StackPanel x:Name="CueMenuPanel"/>
+        </Border>
+    </Popup>
+    </Grid>
+</Window>

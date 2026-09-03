@@ -130,7 +130,7 @@ public static class MediaPathGuard
     public static bool IsNasPath(string path, AppSettings settings)
     {
         var normalized = Normalize(path);
-        foreach (var root in new[] { settings.NasMoviesPath, settings.NasDocumentariesPath, settings.NasShowsPath })
+        foreach (var root in new[] { settings.NasMoviesPath, settings.NasDocumentariesPath, settings.NasShowsPath, settings.NasBooksPath })
         {
             if (string.IsNullOrWhiteSpace(root))
                 continue;
@@ -147,6 +147,8 @@ public static class MediaPathGuard
         foreach (var root in MediaItemDetector.GetMoviesRoots(settings))
             yield return root;
         foreach (var root in MediaItemDetector.GetSeriesRoots(settings))
+            yield return root;
+        foreach (var root in MediaItemDetector.GetBooksRoots(settings))
             yield return root;
     }
 }

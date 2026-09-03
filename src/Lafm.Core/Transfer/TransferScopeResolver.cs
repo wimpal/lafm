@@ -14,15 +14,19 @@ public static class TransferScopeResolver
         var moviesPc = Normalize(settings.PcMoviesPath);
         var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
+        var booksPc = Normalize(settings.PcBooksPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
             return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(documentariesPc) && PathsEqual(path, documentariesPc))
-            return ListTopLevelMovieFolders(path, settings);
+            return ListDocumentariesRootFolders(documentariesPc, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
             return ListSeasonFoldersUnder(seriesPc, settings);
+
+        if (!string.IsNullOrEmpty(booksPc) && PathsEqual(path, booksPc))
+            return ListTopLevelBookFolders(booksPc);
 
         var kind = MediaItemDetector.ClassifyPath(path, settings);
         if (kind is MediaSelectionKind.MovieFolder or MediaSelectionKind.SeasonFolder)
@@ -31,8 +35,7 @@ public static class TransferScopeResolver
         if (MediaItemDetector.IsMovieContainerFolder(path, settings))
             return [path];
 
-        if (!string.IsNullOrEmpty(seriesPc)
-            && path.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase))
+        if (IsUnderRoot(path, seriesPc) || IsUnderRoot(path, documentariesPc))
         {
             var seasons = ListChildFolders(path, settings, MediaSelectionKind.SeasonFolder);
             if (seasons.Count > 0)
@@ -44,7 +47,8 @@ public static class TransferScopeResolver
 
     /// <summary>
     /// Top-level folders for the copy selection dialog: direct movie folders under Movies,
-    /// direct show folders under Series, or the selected folder when already at that level.
+    /// movies and shows under Documentaries, direct show folders under Series, or the
+    /// selected folder when already at that level.
     /// </summary>
     public static IReadOnlyList<string> ResolveSelectionCandidates(string sourcePath, AppSettings settings)
     {
@@ -55,15 +59,22 @@ public static class TransferScopeResolver
         var moviesPc = Normalize(settings.PcMoviesPath);
         var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
+        var booksPc = Normalize(settings.PcBooksPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && PathsEqual(path, moviesPc))
             return ListTopLevelMovieFolders(path, settings);
 
         if (!string.IsNullOrEmpty(documentariesPc) && PathsEqual(path, documentariesPc))
-            return ListTopLevelMovieFolders(path, settings);
+            return ListTopLevelDocumentariesFolders(path, settings);
 
         if (!string.IsNullOrEmpty(seriesPc) && PathsEqual(path, seriesPc))
             return ListTopLevelSeriesFolders(path, settings);
+
+        if (!string.IsNullOrEmpty(booksPc) && PathsEqual(path, booksPc))
+            return ListTopLevelBookFolders(booksPc);
+
+        if (IsUnderRoot(path, booksPc) && !PathsEqual(path, booksPc))
+            return [path];
 
         var kind = MediaItemDetector.ClassifyPath(path, settings);
         if (kind is MediaSelectionKind.MovieFolder
@@ -81,6 +92,10 @@ public static class TransferScopeResolver
 
     public static string GetJobTypeLabel(string folderPath, AppSettings settings)
     {
+        var booksPc = Normalize(settings.PcBooksPath);
+        if (IsUnderRoot(Normalize(folderPath), booksPc))
+            return "book";
+
         var kind = MediaItemDetector.ClassifyPath(folderPath, settings);
         return kind switch
         {
@@ -126,6 +141,62 @@ public static class TransferScopeResolver
     }
 
     /// <summary>
+    /// Direct children under Documentaries: film folders, containers, shows, and flat seasons.
+    /// </summary>
+    private static List<string> ListTopLevelDocumentariesFolders(string docsRoot, AppSettings settings)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(docsRoot))
+        {
+            var kind = MediaItemDetector.ClassifyPath(dir, settings);
+            if (kind is MediaSelectionKind.MovieFolder
+                or MediaSelectionKind.ShowFolder
+                or MediaSelectionKind.SeasonFolder
+                || MediaItemDetector.IsMovieContainerFolder(dir, settings))
+            {
+                result.Add(Normalize(dir));
+            }
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
+    /// Copy jobs under Documentaries root: top-level films/containers plus every season folder.
+    /// </summary>
+    private static List<string> ListDocumentariesRootFolders(string docsRoot, AppSettings settings)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(docsRoot))
+        {
+            var kind = MediaItemDetector.ClassifyPath(dir, settings);
+            if (kind == MediaSelectionKind.MovieFolder
+                || MediaItemDetector.IsMovieContainerFolder(dir, settings))
+            {
+                result.Add(Normalize(dir));
+                continue;
+            }
+
+            if (kind == MediaSelectionKind.SeasonFolder)
+            {
+                result.Add(Normalize(dir));
+                continue;
+            }
+
+            if (kind == MediaSelectionKind.ShowFolder)
+            {
+                foreach (var sub in Directory.GetDirectories(dir))
+                {
+                    if (MediaItemDetector.ClassifyPath(sub, settings) == MediaSelectionKind.SeasonFolder)
+                        result.Add(Normalize(sub));
+                }
+            }
+        }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>
     /// Direct children under Series: show folders and flat single-season folders (episodes in the root folder).
     /// </summary>
     private static List<string> ListTopLevelSeriesFolders(string seriesRoot, AppSettings settings)
@@ -137,6 +208,15 @@ public static class TransferScopeResolver
             if (kind is MediaSelectionKind.ShowFolder or MediaSelectionKind.SeasonFolder)
                 result.Add(Normalize(dir));
         }
+
+        return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<string> ListTopLevelBookFolders(string booksRoot)
+    {
+        var result = new List<string>();
+        foreach (var dir in Directory.GetDirectories(booksRoot))
+            result.Add(Normalize(dir));
 
         return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
     }
@@ -164,9 +244,14 @@ public static class TransferScopeResolver
         return result.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    private static bool IsUnderRoot(string path, string root) =>
+        !string.IsNullOrEmpty(root) && path.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+
     private static bool PathsEqual(string a, string b) =>
         string.Equals(Normalize(a), Normalize(b), StringComparison.OrdinalIgnoreCase);
 
     private static string Normalize(string path) =>
-        Path.GetFullPath(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        string.IsNullOrWhiteSpace(path)
+            ? string.Empty
+            : Path.GetFullPath(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 }

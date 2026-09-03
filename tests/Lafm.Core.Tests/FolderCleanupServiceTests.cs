@@ -112,6 +112,7 @@ public sealed class FolderCleanupServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder, "Bottle.Rocket.1996", "Bottle.Rocket.1996.mkv")));
         Assert.True(File.Exists(Path.Combine(folder, "Bottle.Rocket.1996", "Bottle.Rocket.1996.en.srt")));
         Assert.True(File.Exists(Path.Combine(folder, "Rushmore.1998", "Rushmore.1998.mkv")));
+        Assert.False(Directory.Exists(subs));
     }
 
     [Fact]
@@ -134,6 +135,7 @@ public sealed class FolderCleanupServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder, "Movie (2020).mkv")));
         Assert.True(File.Exists(Path.Combine(folder, "Movie (2020).en.srt")));
         Assert.False(File.Exists(Path.Combine(subs, "Movie (2020).en.srt")));
+        Assert.False(Directory.Exists(subs));
     }
 
     [Fact]
@@ -169,6 +171,27 @@ public sealed class FolderCleanupServiceTests : IDisposable
     }
 
     [Fact]
+    public void Single_movie_keeps_subtitle_folder_when_other_files_remain()
+    {
+        var folder = Path.Combine(_root, "Movie (2020)");
+        var subs = Path.Combine(folder, "subs");
+        Directory.CreateDirectory(subs);
+        var video = Path.Combine(folder, "Movie (2020).mkv");
+        File.WriteAllText(video, "movie");
+        File.WriteAllText(Path.Combine(subs, "Movie (2020).en.srt"), "subs");
+        File.WriteAllText(Path.Combine(subs, "readme.txt"), "notes");
+
+        var scope = _service.ResolveScope(folder, _settings);
+        var plan = _service.BuildPlan(scope, _settings);
+        var result = _service.Execute(plan, scope);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(folder, "Movie (2020).en.srt")));
+        Assert.True(Directory.Exists(subs));
+        Assert.True(File.Exists(Path.Combine(subs, "readme.txt")));
+    }
+
+    [Fact]
     public void TryDeleteEmptyDirectoryTree_removes_empty_shell_but_not_cleanup_root()
     {
         var parent = Path.Combine(_root, "Parent");
@@ -177,6 +200,21 @@ public sealed class FolderCleanupServiceTests : IDisposable
 
         FolderCleanupService.TryDeleteEmptyDirectoryTree(shell, parent);
 
+        Assert.False(Directory.Exists(shell));
+        Assert.True(Directory.Exists(parent));
+    }
+
+    [Fact]
+    public void TryDeleteEmptyDirectoryTree_prunes_nested_empty_children()
+    {
+        var parent = Path.Combine(_root, "Parent");
+        var shell = Path.Combine(parent, "subs");
+        var nested = Path.Combine(shell, "Show.S01E01");
+        Directory.CreateDirectory(nested);
+
+        FolderCleanupService.TryDeleteEmptyDirectoryTree(shell, parent);
+
+        Assert.False(Directory.Exists(nested));
         Assert.False(Directory.Exists(shell));
         Assert.True(Directory.Exists(parent));
     }

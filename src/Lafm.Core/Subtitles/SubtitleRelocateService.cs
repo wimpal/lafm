@@ -32,8 +32,52 @@ public sealed class SubtitleRelocateService
 
     public void Execute(RenamePlan plan)
     {
+        var sourceDirectories = new List<string>();
         foreach (var item in plan.Items.Where(i => i.Severity != RenamePlanSeverity.Conflict))
+        {
+            var sourceDir = Path.GetDirectoryName(item.OldFullPath);
+            if (!string.IsNullOrEmpty(sourceDir))
+                sourceDirectories.Add(sourceDir);
+
             RenamePathOperations.Move(item.OldFullPath, item.NewFullPath);
+        }
+
+        TryDeleteEmptiedSubtitleFolders(sourceDirectories);
+    }
+
+    private static void TryDeleteEmptiedSubtitleFolders(IEnumerable<string> sourceDirectories)
+    {
+        foreach (var dir in sourceDirectories
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(d => d.Length))
+        {
+            if (!TryFindSubtitleContainerFolder(dir, out var container))
+                continue;
+
+            var stopAt = Directory.GetParent(container)?.FullName;
+            if (stopAt is null)
+                continue;
+
+            FolderCleanupService.TryDeleteEmptyDirectoryTree(dir, stopAt);
+        }
+    }
+
+    private static bool TryFindSubtitleContainerFolder(string path, out string container)
+    {
+        container = string.Empty;
+        var current = path;
+        while (current is not null)
+        {
+            if (SubtitleSidecarLocator.IsSubtitleContainerFolderName(Path.GetFileName(current)))
+            {
+                container = current;
+                return true;
+            }
+
+            current = Directory.GetParent(current)?.FullName;
+        }
+
+        return false;
     }
 
     private static List<SubtitleRelocateCandidate> CollectCandidates(string containerPath, AppSettings settings)

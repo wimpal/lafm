@@ -85,6 +85,22 @@ public sealed class NasPathMapperTests : IDisposable
     }
 
     [Fact]
+    public void Default_book_maps_to_matching_nas_relative_path()
+    {
+        _settings.PcBooksPath = Path.Combine(_root, "pc-books");
+        _settings.NasBooksPath = Path.Combine(_root, "nas-books");
+        Directory.CreateDirectory(_settings.PcBooksPath);
+        Directory.CreateDirectory(_settings.NasBooksPath);
+
+        var book = Path.Combine(_settings.PcBooksPath, "Dune");
+        Directory.CreateDirectory(book);
+
+        var dest = NasPathMapper.GetDefaultNasDestinationFolder(book, _settings);
+
+        Assert.Equal(Path.Combine(_settings.NasBooksPath, "Dune"), dest);
+    }
+
+    [Fact]
     public void Nas_destination_resolver_lists_default_and_collection_folders()
     {
         var movie = Path.Combine(_settings.PcMoviesPath, "New Film (2020)");

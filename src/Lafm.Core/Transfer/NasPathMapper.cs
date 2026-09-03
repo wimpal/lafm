@@ -10,6 +10,7 @@ public static class NasPathMapper
         var moviesPc = Normalize(settings.PcMoviesPath);
         var documentariesPc = Normalize(settings.PcDocumentariesPath);
         var seriesPc = Normalize(settings.PcSeriesPath);
+        var booksPc = Normalize(settings.PcBooksPath);
 
         if (!string.IsNullOrEmpty(moviesPc) && full.StartsWith(moviesPc, StringComparison.OrdinalIgnoreCase))
             return (Normalize(settings.NasMoviesPath), Path.GetRelativePath(moviesPc, full));
@@ -19,6 +20,9 @@ public static class NasPathMapper
 
         if (!string.IsNullOrEmpty(seriesPc) && full.StartsWith(seriesPc, StringComparison.OrdinalIgnoreCase))
             return (Normalize(settings.NasShowsPath), Path.GetRelativePath(seriesPc, full));
+
+        if (!string.IsNullOrEmpty(booksPc) && full.StartsWith(booksPc, StringComparison.OrdinalIgnoreCase))
+            return (Normalize(settings.NasBooksPath), Path.GetRelativePath(booksPc, full));
 
         return (null, string.Empty);
     }

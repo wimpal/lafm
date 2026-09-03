@@ -64,6 +64,72 @@ public class MediaItemDetectorTests : IDisposable
     }
 
     [Fact]
+    public void ClassifyPath_documentary_season_with_episodes_as_season()
+    {
+        var show = Path.Combine(_settings.PcDocumentariesPath, "Planet Earth");
+        var season = Path.Combine(show, "Season 01");
+        Directory.CreateDirectory(season);
+        File.WriteAllText(Path.Combine(season, "Planet Earth - s01e01.mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(season, _settings);
+
+        Assert.Equal(MediaSelectionKind.SeasonFolder, kind);
+    }
+
+    [Fact]
+    public void ClassifyPath_documentary_show_with_seasons_as_show()
+    {
+        var show = Path.Combine(_settings.PcDocumentariesPath, "Planet Earth");
+        var season = Path.Combine(show, "Season 01");
+        Directory.CreateDirectory(season);
+        File.WriteAllText(Path.Combine(season, "Planet Earth - s01e01.mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(show, _settings);
+
+        Assert.Equal(MediaSelectionKind.ShowFolder, kind);
+    }
+
+    [Fact]
+    public void ClassifyPath_documentary_flat_season_with_bare_episode_codes()
+    {
+        var flatSeason = Path.Combine(_settings.PcDocumentariesPath, "Ken Burns - The Vietnam War");
+        Directory.CreateDirectory(flatSeason);
+        File.WriteAllText(Path.Combine(flatSeason, "The Vietnam War 2017 E01 Deja Vu.mkv"), "x");
+        File.WriteAllText(Path.Combine(flatSeason, "The Vietnam War 2017 E02 Riding the Tiger.mkv"), "x");
+
+        var kind = MediaItemDetector.ClassifyPath(flatSeason, _settings);
+
+        Assert.Equal(MediaSelectionKind.SeasonFolder, kind);
+    }
+
+    [Fact]
+    public void Documentary_treatment_movie_forces_collection_despite_episode_codes()
+    {
+        var folder = Path.Combine(_settings.PcDocumentariesPath, "Forced Movie");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Show E01.mkv"), "x");
+        File.WriteAllText(Path.Combine(folder, "Show E02.mkv"), "x");
+
+        MediaItemDetector.SetDocumentaryFolderTreatment(folder, DocumentaryFolderTreatment.Movie, _settings);
+
+        Assert.Equal(MediaSelectionKind.MovieFolder, MediaItemDetector.ClassifyPath(folder, _settings));
+        Assert.True(MediaItemDetector.IsMovieCollectionFolder(folder, _settings));
+    }
+
+    [Fact]
+    public void Documentary_treatment_series_forces_season_without_episode_codes()
+    {
+        var folder = Path.Combine(_settings.PcDocumentariesPath, "Forced Series");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Part One.mkv"), "x");
+        File.WriteAllText(Path.Combine(folder, "Part Two.mkv"), "x");
+
+        MediaItemDetector.SetDocumentaryFolderTreatment(folder, DocumentaryFolderTreatment.Series, _settings);
+
+        Assert.Equal(MediaSelectionKind.SeasonFolder, MediaItemDetector.ClassifyPath(folder, _settings));
+    }
+
+    [Fact]
     public void ClassifyPath_nas_show_folder()
     {
         var show = Path.Combine(_settings.NasShowsPath, "Breaking Bad");

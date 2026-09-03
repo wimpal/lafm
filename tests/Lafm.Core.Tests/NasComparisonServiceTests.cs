@@ -58,4 +58,25 @@ public class NasComparisonServiceTests : IDisposable
 
         Assert.Equal(NasComparisonStatus.Complete, result.Status);
     }
+
+    [Fact]
+    public void Compare_books_includes_comic_files()
+    {
+        _settings.PcBooksPath = Path.Combine(_root, "pc-books");
+        _settings.NasBooksPath = Path.Combine(_root, "nas-books");
+        Directory.CreateDirectory(_settings.PcBooksPath);
+        Directory.CreateDirectory(_settings.NasBooksPath);
+
+        var book = Path.Combine(_settings.PcBooksPath, "Batman");
+        var nas = Path.Combine(_settings.NasBooksPath, "Batman");
+        Directory.CreateDirectory(book);
+        Directory.CreateDirectory(nas);
+        File.WriteAllText(Path.Combine(book, "issue.cbr"), "comic");
+        File.WriteAllText(Path.Combine(nas, "issue.cbr"), "comic");
+
+        var result = _service.Compare(book, _settings);
+
+        Assert.Equal(NasComparisonStatus.Complete, result.Status);
+        Assert.Equal(1, result.SourceFileCount);
+    }
 }

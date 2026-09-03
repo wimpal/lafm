@@ -63,6 +63,37 @@ public class TransferScopeResolverTests : IDisposable
     }
 
     [Fact]
+    public void Documentaries_root_returns_films_and_season_folders()
+    {
+        CreateDocumentaryFolder("Free Solo (2018)");
+        var show = Path.Combine(_settings.PcDocumentariesPath, "Planet Earth");
+        var season = Path.Combine(show, "Season 01");
+        Directory.CreateDirectory(season);
+        File.WriteAllText(Path.Combine(season, "Planet Earth - s01e01.mkv"), "x");
+
+        var folders = TransferScopeResolver.ResolveFolders(_settings.PcDocumentariesPath, _settings);
+
+        Assert.Equal(2, folders.Count);
+        Assert.Contains(folders, f => f.EndsWith("Free Solo (2018)", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("Season 01", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Selection_candidates_at_documentaries_root_include_films_and_shows()
+    {
+        CreateDocumentaryFolder("Free Solo (2018)");
+        var show = Path.Combine(_settings.PcDocumentariesPath, "Planet Earth");
+        Directory.CreateDirectory(Path.Combine(show, "Season 01"));
+        File.WriteAllText(Path.Combine(show, "Season 01", "Planet Earth - s01e01.mkv"), "x");
+
+        var folders = TransferScopeResolver.ResolveSelectionCandidates(_settings.PcDocumentariesPath, _settings);
+
+        Assert.Equal(2, folders.Count);
+        Assert.Contains(folders, f => f.EndsWith("Free Solo (2018)", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("Planet Earth", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Single_movie_folder_returns_singleton()
     {
         var movie = CreateMovieFolder("Solo (2019)");
@@ -183,6 +214,46 @@ public class TransferScopeResolverTests : IDisposable
 
         Assert.Single(folders);
         Assert.EndsWith("My Show", folders[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Books_root_returns_all_top_level_folders()
+    {
+        _settings.PcBooksPath = Path.Combine(_root, "books");
+        Directory.CreateDirectory(_settings.PcBooksPath);
+        Directory.CreateDirectory(Path.Combine(_settings.PcBooksPath, "Dune"));
+        Directory.CreateDirectory(Path.Combine(_settings.PcBooksPath, "Batman Comics"));
+        File.WriteAllText(Path.Combine(_settings.PcBooksPath, "readme.txt"), "x");
+
+        var folders = TransferScopeResolver.ResolveSelectionCandidates(_settings.PcBooksPath, _settings);
+
+        Assert.Equal(2, folders.Count);
+        Assert.Contains(folders, f => f.EndsWith("Dune", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(folders, f => f.EndsWith("Batman Comics", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Book_subfolder_returns_singleton_copy_candidate()
+    {
+        _settings.PcBooksPath = Path.Combine(_root, "books");
+        var comic = Path.Combine(_settings.PcBooksPath, "Comics", "Issue 01");
+        Directory.CreateDirectory(comic);
+        File.WriteAllText(Path.Combine(comic, "issue.cbz"), "x");
+
+        var folders = TransferScopeResolver.ResolveSelectionCandidates(comic, _settings);
+
+        Assert.Single(folders);
+        Assert.Equal(Path.GetFullPath(comic), folders[0]);
+    }
+
+    [Fact]
+    public void GetJobTypeLabel_returns_book_for_books_paths()
+    {
+        _settings.PcBooksPath = Path.Combine(_root, "books");
+        var book = Path.Combine(_settings.PcBooksPath, "Dune");
+        Directory.CreateDirectory(book);
+
+        Assert.Equal("book", TransferScopeResolver.GetJobTypeLabel(book, _settings));
     }
 
     private string CreateMovieFolder(string name)

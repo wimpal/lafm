@@ -262,13 +262,32 @@ public sealed class FolderCleanupService
         FolderCleanupLayout layout,
         AppSettings settings)
     {
-        if (layout != FolderCleanupLayout.NestedDump
-            || !TryGetNestedMovieDump(cleanupRoot, settings, out var dumps, out var subs))
+        var shells = new List<string>();
+
+        if (layout == FolderCleanupLayout.NestedDump
+            && TryGetNestedMovieDump(cleanupRoot, settings, out var dumps, out var nestedSubs))
         {
-            return [];
+            shells.AddRange(dumps);
+            shells.AddRange(nestedSubs);
+        }
+        else
+        {
+            shells.AddRange(GetDirectSubtitleContainerFolders(cleanupRoot));
         }
 
-        return dumps.Concat(subs).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return shells.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static IEnumerable<string> GetDirectSubtitleContainerFolders(string parent)
+    {
+        if (!Directory.Exists(parent))
+            yield break;
+
+        foreach (var dir in Directory.GetDirectories(parent))
+        {
+            if (SubtitleSidecarLocator.IsSubtitleContainerFolderName(Path.GetFileName(dir)))
+                yield return dir;
+        }
     }
 
     private static int CountUnassignedContainerSubtitles(
@@ -378,7 +397,10 @@ public sealed class FolderCleanupService
         if (string.Equals(normalizedPath, normalizedStop, StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (Directory.EnumerateFileSystemEntries(path).Any())
+        foreach (var child in Directory.GetDirectories(path))
+            TryDeleteEmptyDirectoryTree(child, stopAt);
+
+        if (!Directory.Exists(path) || Directory.EnumerateFileSystemEntries(path).Any())
             return;
 
         Directory.Delete(path);

@@ -169,6 +169,7 @@ public class SubtitleSidecarLocatorTests : IDisposable
 
         Assert.False(File.Exists(source));
         Assert.True(File.Exists(Path.Combine(folder, "Movie (2020).srt")));
+        Assert.False(Directory.Exists(subs));
     }
 
     [Fact]
@@ -226,6 +227,12 @@ public class SubtitleSidecarLocatorTests : IDisposable
         Assert.Equal(2, plan.Items.Count);
         Assert.All(plan.Items, item =>
             Assert.EndsWith(".en.srt", item.NewFullPath, StringComparison.OrdinalIgnoreCase));
+
+        service.Execute(plan);
+
+        Assert.True(File.Exists(Path.Combine(season, "Show.S01E01.en.srt")));
+        Assert.True(File.Exists(Path.Combine(season, "Show.S01E02.en.srt")));
+        Assert.False(Directory.Exists(Path.Combine(season, "subs")));
     }
 
     [Fact]

@@ -5,21 +5,71 @@ namespace Lafm.Core.Naming;
 
 public static partial class TvNamingBuilder
 {
-    public static string? TryParseEpisodeCode(string fileName)
+    public static string FormatEpisodeCode(int season, int episode) =>
+        $"s{season:D2}e{episode:D2}";
+
+    /// <summary>
+    /// Parses sXXeYY from a file name. When <paramref name="folderSeasonNumber"/> is set,
+    /// that season is used instead of the season in the file name (or the s01 default for
+    /// bare E01-style markers) so Jellyfin matches the season folder.
+    /// </summary>
+    public static string? TryParseEpisodeCode(string fileName, int? folderSeasonNumber = null)
     {
-        var match = FilenameTokenizer.EpisodeRegex().Match(Path.GetFileNameWithoutExtension(fileName));
-        if (!match.Success)
+        var episode = TryParseEpisodeNumber(fileName);
+        if (episode is null)
             return null;
 
-        var season = int.Parse(match.Groups[1].Value);
-        var episode = int.Parse(match.Groups[2].Value);
-        return $"s{season:D2}e{episode:D2}";
+        var season = folderSeasonNumber
+            ?? TryParseSeasonFromFileName(fileName)
+            ?? 1;
+        return FormatEpisodeCode(season, episode.Value);
+    }
+
+    public static int? TryResolveFolderSeasonNumber(string? seasonFolderName, string? seasonFolderPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(seasonFolderName)
+            && TryParseSeasonNumber(seasonFolderName) is { } fromName)
+            return fromName;
+
+        if (string.IsNullOrWhiteSpace(seasonFolderPath))
+            return null;
+
+        var folderName = Path.GetFileName(
+            seasonFolderPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return string.IsNullOrWhiteSpace(folderName) ? null : TryParseSeasonNumber(folderName);
+    }
+
+    public static string? TryParseEpisodeCodeForFolder(
+        string fileName,
+        string? seasonFolderName,
+        string? seasonFolderPath = null) =>
+        TryParseEpisodeCode(fileName, TryResolveFolderSeasonNumber(seasonFolderName, seasonFolderPath));
+
+    public static int? TryParseEpisodeNumber(string fileName)
+    {
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var match = FilenameTokenizer.EpisodeRegex().Match(stem);
+        if (match.Success)
+            return int.Parse(match.Groups[2].Value);
+
+        var bare = FilenameTokenizer.BareEpisodeRegex().Match(stem);
+        if (bare.Success)
+            return int.Parse(bare.Groups[1].Value);
+
+        return null;
     }
 
     public static int? TryParseSeasonFromFileName(string fileName)
     {
-        var match = FilenameTokenizer.EpisodeRegex().Match(Path.GetFileNameWithoutExtension(fileName));
-        return match.Success ? int.Parse(match.Groups[1].Value) : null;
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var match = FilenameTokenizer.EpisodeRegex().Match(stem);
+        if (match.Success)
+            return int.Parse(match.Groups[1].Value);
+
+        if (FilenameTokenizer.BareEpisodeRegex().IsMatch(stem))
+            return 1;
+
+        return null;
     }
 
     public static int? TryInferSeasonNumberFromFileNames(IEnumerable<string?> fileNames)
@@ -139,6 +189,9 @@ public static partial class TvNamingBuilder
     {
         var tokens = FilenameTokenizer.Tokenize(fileNameWithoutExtension);
         var episodeMatch = FilenameTokenizer.EpisodeRegex().Match(fileNameWithoutExtension);
+        if (!episodeMatch.Success)
+            episodeMatch = FilenameTokenizer.BareEpisodeRegex().Match(fileNameWithoutExtension);
+
         if (episodeMatch.Success)
         {
             var idx = fileNameWithoutExtension.IndexOf(episodeMatch.Value, StringComparison.OrdinalIgnoreCase);
@@ -219,6 +272,8 @@ public static partial class TvNamingBuilder
     private static string? TryInferEpisodeTitleFromDashSuffix(string stem, HashSet<string>? excluded)
     {
         var match = FilenameTokenizer.EpisodeRegex().Match(stem);
+        if (!match.Success)
+            match = FilenameTokenizer.BareEpisodeRegex().Match(stem);
         if (!match.Success)
             return null;
 

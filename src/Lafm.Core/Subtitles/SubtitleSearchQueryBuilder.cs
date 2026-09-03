@@ -20,21 +20,17 @@ public static class SubtitleSearchQueryBuilder
         };
     }
 
-    public static SubtitleSearchContext FromEpisode(string videoPath, string showName)
+    public static SubtitleSearchContext FromEpisode(
+        string videoPath,
+        string showName,
+        int? folderSeasonNumber = null)
     {
         var fileName = Path.GetFileName(videoPath);
-        var code = TvNamingBuilder.TryParseEpisodeCode(fileName);
-        int? season = null;
-        int? episode = null;
-        if (code is not null)
-        {
-            var match = FilenameTokenizer.EpisodeRegex().Match(Path.GetFileNameWithoutExtension(fileName));
-            if (match.Success)
-            {
-                season = int.Parse(match.Groups[1].Value);
-                episode = int.Parse(match.Groups[2].Value);
-            }
-        }
+        var parentName = Path.GetFileName(Path.GetDirectoryName(videoPath) ?? string.Empty);
+        var season = folderSeasonNumber
+            ?? TvNamingBuilder.TryParseSeasonNumber(parentName)
+            ?? TvNamingBuilder.TryParseSeasonFromFileName(fileName);
+        var episode = TvNamingBuilder.TryParseEpisodeNumber(fileName);
 
         return new SubtitleSearchContext
         {

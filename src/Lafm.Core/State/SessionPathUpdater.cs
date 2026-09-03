@@ -6,6 +6,89 @@ namespace Lafm.Core.State;
 
 public static class SessionPathUpdater
 {
+    /// <summary>
+    /// When NAS library roots change (e.g. NAS IP move), rewrite stored NAS-side paths only.
+    /// PC source keys are left untouched. Empty or unchanged roots are skipped.
+    /// Longer old roots are remapped first so nested shares are not double-prefixed.
+    /// </summary>
+    public static void RemapNasRoots(
+        AppSettings previous,
+        AppSettings next,
+        AppSessionState session,
+        IDictionary<string, string>? nasParentOverrides = null)
+    {
+        var pairs = new (string OldRoot, string NewRoot)[]
+        {
+            (previous.NasMoviesPath, next.NasMoviesPath),
+            (previous.NasDocumentariesPath, next.NasDocumentariesPath),
+            (previous.NasShowsPath, next.NasShowsPath),
+            (previous.NasBooksPath, next.NasBooksPath)
+        };
+
+        foreach (var (oldRoot, newRoot) in pairs
+                     .Where(p => !string.IsNullOrWhiteSpace(p.OldRoot) && !string.IsNullOrWhiteSpace(p.NewRoot))
+                     .Select(p => (OldRoot: p.OldRoot.Trim(), NewRoot: p.NewRoot.Trim()))
+                     .Where(p =>
+                     {
+                         try
+                         {
+                             return !string.Equals(
+                                 MediaPathGuard.Normalize(p.OldRoot),
+                                 MediaPathGuard.Normalize(p.NewRoot),
+                                 StringComparison.OrdinalIgnoreCase);
+                         }
+                         catch
+                         {
+                             return false;
+                         }
+                     })
+                     .OrderByDescending(p =>
+                     {
+                         try { return MediaPathGuard.Normalize(p.OldRoot).Length; }
+                         catch { return 0; }
+                     }))
+        {
+            RemapNasRoot(oldRoot, newRoot, session, next, nasParentOverrides);
+        }
+    }
+
+    public static void RemapNasRoot(
+        string oldNasRoot,
+        string newNasRoot,
+        AppSessionState session,
+        AppSettings settings,
+        IDictionary<string, string>? nasParentOverrides = null)
+    {
+        if (string.IsNullOrWhiteSpace(oldNasRoot) || string.IsNullOrWhiteSpace(newNasRoot))
+            return;
+
+        string oldNormalized;
+        string newNormalized;
+        try
+        {
+            oldNormalized = MediaPathGuard.Normalize(oldNasRoot);
+            newNormalized = MediaPathGuard.Normalize(newNasRoot);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (string.Equals(oldNormalized, newNormalized, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        session.LastNasSelectedPath = RemapStoredPath(session.LastNasSelectedPath, oldNormalized, newNormalized);
+        session.NasParentOverridesBySource = RemapDictionaryValues(
+            session.NasParentOverridesBySource, oldNormalized, newNormalized);
+        settings.SubtitleMissingIgnorePaths = RemapPathList(
+            settings.SubtitleMissingIgnorePaths, oldNormalized, newNormalized);
+        settings.SubtitleSpellIgnoreWords = RemapDictionaryKeys(
+            settings.SubtitleSpellIgnoreWords, oldNormalized, newNormalized);
+
+        if (nasParentOverrides is not null)
+            RemapInMemoryDictionaryValues(nasParentOverrides, oldNormalized, newNormalized);
+    }
+
     public static void RemapPath(
         string oldPath,
         string newPath,
@@ -25,6 +108,10 @@ public static class SessionPathUpdater
         session.RenameQueue = RemapRenameQueue(session.RenameQueue, oldNormalized, newNormalized);
         session.TransferQueue = RemapTransferQueue(session.TransferQueue, oldNormalized, newNormalized);
         settings.SubtitleMissingIgnorePaths = RemapPathList(settings.SubtitleMissingIgnorePaths, oldNormalized, newNormalized);
+        settings.DocumentaryFolderTreatments = RemapDictionary(
+            settings.DocumentaryFolderTreatments, oldNormalized, newNormalized);
+        settings.SubtitleSpellIgnoreWords = RemapDictionaryKeys(
+            settings.SubtitleSpellIgnoreWords, oldNormalized, newNormalized);
 
         if (stagedCopyFolders is not null)
             RemapInMemorySet(stagedCopyFolders, oldNormalized, newNormalized);
@@ -64,6 +151,8 @@ public static class SessionPathUpdater
             .Where(item => !IsUnderOrEqual(item.SourcePath, normalized))
             .ToList();
         settings.SubtitleMissingIgnorePaths = RemoveUnder(settings.SubtitleMissingIgnorePaths, normalized);
+        settings.DocumentaryFolderTreatments = RemoveUnder(settings.DocumentaryFolderTreatments, normalized);
+        settings.SubtitleSpellIgnoreWords = RemoveUnderKeys(settings.SubtitleSpellIgnoreWords, normalized);
 
         if (stagedCopyFolders is not null)
         {
@@ -110,6 +199,18 @@ public static class SessionPathUpdater
             var newValue = RemapStoredPath(value, oldPrefix, newPrefix) ?? value;
             result[newKey] = newValue;
         }
+
+        return result;
+    }
+
+    private static Dictionary<string, string> RemapDictionaryValues(
+        Dictionary<string, string> source,
+        string oldPrefix,
+        string newPrefix)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+            result[key] = RemapStoredPath(value, oldPrefix, newPrefix) ?? value;
 
         return result;
     }
@@ -179,10 +280,43 @@ public static class SessionPathUpdater
         }
     }
 
+    private static void RemapInMemoryDictionaryValues(
+        IDictionary<string, string> map,
+        string oldPrefix,
+        string newPrefix)
+    {
+        foreach (var key in map.Keys.ToList())
+            map[key] = RemapStoredPath(map[key], oldPrefix, newPrefix) ?? map[key];
+    }
+
     private static List<string> RemoveUnder(IEnumerable<string> paths, string deletedPrefix) =>
         paths.Where(path => !IsUnderOrEqual(path, deletedPrefix)).ToList();
 
     private static Dictionary<string, string> RemoveUnder(Dictionary<string, string> source, string deletedPrefix)
+    {
+        return source
+            .Where(pair => !IsUnderOrEqual(pair.Key, deletedPrefix))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static Dictionary<string, TValue> RemapDictionaryKeys<TValue>(
+        Dictionary<string, TValue> source,
+        string oldPrefix,
+        string newPrefix)
+    {
+        var result = new Dictionary<string, TValue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in source)
+        {
+            var newKey = RemapStoredPath(key, oldPrefix, newPrefix) ?? key;
+            result[newKey] = value;
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, TValue> RemoveUnderKeys<TValue>(
+        Dictionary<string, TValue> source,
+        string deletedPrefix)
     {
         return source
             .Where(pair => !IsUnderOrEqual(pair.Key, deletedPrefix))

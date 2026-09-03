@@ -136,6 +136,9 @@
                         <MenuItem Header="Delete all copied documentaries"
                                   Command="{Binding DataContext.DeleteAllCopiedDocumentariesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                   CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                        <MenuItem Header="Delete all copied books"
+                                  Command="{Binding DataContext.DeleteAllCopiedBooksCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                         <Separator/>
                         <MenuItem Header="Move to own folder"
                                   Command="{Binding DataContext.MoveLooseMovieToOwnFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
@@ -172,6 +175,10 @@
                                                    Margin="6,0,0,0" VerticalAlignment="Center"
                                                    ToolTip="{Binding QualityWarningToolTip}"
                                                    Visibility="{Binding HasQualityWarning, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding BusyBadgeText}" Foreground="{StaticResource LafmWarningBrush}" FontSize="10"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   ToolTip="{Binding BusyToolTip}"
+                                                   Visibility="{Binding BusyBadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
                                         <TextBlock Text="{Binding BadgeText}" Foreground="{StaticResource LafmAccentBrush}" FontSize="10"
                                                    Margin="6,0,0,0"
                                                    Visibility="{Binding BadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
@@ -206,6 +213,10 @@
                                                    Margin="6,0,0,0" VerticalAlignment="Center"
                                                    ToolTip="{Binding QualityWarningToolTip}"
                                                    Visibility="{Binding HasQualityWarning, Converter={StaticResource BoolToVis}}"/>
+                                        <TextBlock Text="{Binding BusyBadgeText}" Foreground="{StaticResource LafmWarningBrush}" FontSize="10"
+                                                   Margin="6,0,0,0" VerticalAlignment="Center"
+                                                   ToolTip="{Binding BusyToolTip}"
+                                                   Visibility="{Binding BusyBadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
                                         <TextBlock Text="{Binding BadgeText}" Foreground="{StaticResource LafmAccentBrush}" FontSize="10"
                                                    Margin="6,0,0,0"
                                                    Visibility="{Binding BadgeText, Converter={StaticResource StringNotEmptyToVis}}"/>
@@ -232,8 +243,25 @@
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="0,0,0,10"
+                           Visibility="{Binding ShowDocumentaryTreatmentSwitch, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Treat folder as" VerticalAlignment="Center" Margin="0,0,8,0"
+                               Foreground="{StaticResource LafmMutedBrush}"/>
+                    <ComboBox Width="120" HorizontalAlignment="Left"
+                              Style="{StaticResource LafmComboBox}"
+                              ItemsSource="{Binding DocumentaryTreatmentOptions}"
+                              SelectedItem="{Binding SelectedDocumentaryTreatment}"
+                              ToolTip="Override auto-detection for this top-level Documentaries folder (Auto / Movie / Series)."/>
+                </DockPanel>
+
+                <Grid Grid.Row="1">
                 <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
-                           Text="Select a movie, series, or season folder in the tree."
+                           Text="Select a movie, series, season, or book folder in the tree."
                            Foreground="{StaticResource LafmMutedBrush}" FontSize="15">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -245,6 +273,8 @@
                                         <Condition Binding="{Binding ShowSeasonPanel}" Value="False"/>
                                         <Condition Binding="{Binding ShowCollectionPanel}" Value="False"/>
                                         <Condition Binding="{Binding ShowContainerCleanupPanel}" Value="False"/>
+                                        <Condition Binding="{Binding ShowBookRenamePanel}" Value="False"/>
+                                        <Condition Binding="{Binding ShowBusyFolderPanel}" Value="False"/>
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Visibility" Value="Visible"/>
                                 </MultiDataTrigger>
@@ -252,6 +282,21 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420"
+                            Visibility="{Binding ShowBusyFolderPanel, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="Download in progress" FontSize="18" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0,0,0,8"
+                               Foreground="{StaticResource LafmWarningBrush}"/>
+                    <TextBlock Text="{Binding BusyFolderMessage}" TextWrapping="Wrap" TextAlignment="Center"
+                               Style="{StaticResource LafmHintText}" Margin="0,0,0,16"/>
+                    <TextBlock Text="Rename and copy are unavailable until the download finishes and files are no longer locked."
+                               TextWrapping="Wrap" TextAlignment="Center"
+                               Style="{StaticResource LafmHintText}" Margin="0,0,0,16"/>
+                    <Button Content="Check again" Command="{Binding RecheckBusyFolderCommand}"
+                            Style="{StaticResource LafmPrimaryButton}" HorizontalAlignment="Center"
+                            Width="120"/>
+                </StackPanel>
 
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding ShowFolderRenamePanel, Converter={StaticResource BoolToVis}}">
@@ -344,6 +389,13 @@
                             <Button Content="Undo ignore" Command="{Binding UnignoreMissingSubtitlesForFolderCommand}"
                                     Style="{StaticResource LafmToolbarButton}"
                                     Visibility="{Binding MissingSubtitlesIgnored, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8"
+                                    Visibility="{Binding ShowMoviePanel, Converter={StaticResource BoolToVis}}">
+                            <Button Content="Edit subtitles…" Command="{Binding EditSubtitlesForMovieCommand}"
+                                    Style="{StaticResource LafmToolbarButton}" Margin="0,0,8,0"/>
+                            <Button Content="Manage embedded subs…" Command="{Binding ManageEmbeddedSubtitlesForMovieCommand}"
+                                    Style="{StaticResource LafmToolbarButton}"/>
                         </StackPanel>
                         <StackPanel Margin="0,0,0,8">
                             <StackPanel.Style>
@@ -474,6 +526,42 @@
                     </StackPanel>
                 </ScrollViewer>
 
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding ShowBookRenamePanel, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Text="Book / comic folder name" Style="{StaticResource LafmSectionLabel}"/>
+                        <TextBox x:Name="BookFolderNameBox" Text="{Binding PreviewName, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource LafmPreviewTitle}" Margin="0,4,0,8"
+                                 KeyDown="BookFolderNameBox_OnKeyDown"/>
+                        <TextBlock Text="Rename any folder under Books — including nested comic/series folders. Ctrl+Enter applies and moves to the next sibling."
+                                   Style="{StaticResource LafmHintText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <StackPanel Margin="0,0,0,12">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPcLibraryActive}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Text="NAS destination folder" Style="{StaticResource LafmSectionLabel}" Margin="0,0,0,4"/>
+                            <DockPanel Margin="0,0,0,8">
+                                <Button Content="Browse..." DockPanel.Dock="Right" Margin="8,0,0,0"
+                                        Style="{StaticResource LafmToolbarButton}"
+                                        Command="{Binding BrowseNasDestinationCommand}"/>
+                                <ComboBox ItemsSource="{Binding NasDestinations}"
+                                          Style="{StaticResource LafmComboBox}"
+                                          SelectedItem="{Binding SelectedNasDestination}"
+                                          DisplayMemberPath="DisplayName"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <Button Content="Apply rename (Ctrl+Enter)" Command="{Binding ApplyMovieCommand}"
+                                Style="{StaticResource LafmPrimaryButton}" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </ScrollViewer>
+
                 <Grid Visibility="{Binding ShowCollectionPanel, Converter={StaticResource BoolToVis}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -581,6 +669,16 @@
                                                     </Style>
                                                 </Button.Style>
                                             </Button>
+                                            <Button Content="✎" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Edit subtitles"
+                                                    Command="{Binding DataContext.EditSubtitlesForCollectionMovieCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource LafmIconButton}"/>
+                                            <Button Content="⚙" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Manage embedded subtitles"
+                                                    Command="{Binding DataContext.ManageEmbeddedSubtitlesForCollectionMovieCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource LafmIconButton}"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -796,6 +894,16 @@
                                                     </Style>
                                                 </Button.Style>
                                             </Button>
+                                            <Button Content="✎" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Edit subtitles"
+                                                    Command="{Binding DataContext.EditSubtitlesForEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource LafmIconButton}"/>
+                                            <Button Content="⚙" Padding="4,0" Margin="4,0,0,0"
+                                                    ToolTip="Manage embedded subtitles"
+                                                    Command="{Binding DataContext.ManageEmbeddedSubtitlesForEpisodeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource LafmIconButton}"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -868,6 +976,7 @@
                                 Style="{StaticResource LafmToolbarButton}" HorizontalAlignment="Left" Margin="0,8,0,0"
                                 ToolTip="Move subtitle files from subfolders next to each episode video"/>
                     </StackPanel>
+                </Grid>
                 </Grid>
                 </Grid>
 

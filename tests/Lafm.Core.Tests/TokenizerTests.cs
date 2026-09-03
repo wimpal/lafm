@@ -62,6 +62,88 @@ public class TokenizerTests
     }
 
     [Fact]
+    public void Bare_Episode_Code_Parsed_As_Season_01()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCode("The Vietnam War 2017 E01 Deja Vu.mkv");
+        Assert.Equal("s01e01", code);
+    }
+
+    [Fact]
+    public void Bare_Episode_Token_Recognized()
+    {
+        var tokens = FilenameTokenizer.Tokenize("The Vietnam War 2017 E01 Deja Vu");
+        Assert.Contains(tokens, t => t.Text == "E01" && t.Kind == TokenKind.Episode);
+    }
+
+    [Fact]
+    public void Full_Season_Episode_Preferred_Over_Bare_Match()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCode("Show.S02E03.mkv");
+        Assert.Equal("s02e03", code);
+    }
+
+    [Fact]
+    public void Episode_Code_Uses_Folder_Season_When_File_Has_Wrong_Season()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCode("Billions - s01e01 - Chucky Rhoades's Greatest Game.mp4", 4);
+        Assert.Equal("s04e01", code);
+    }
+
+    [Fact]
+    public void Bare_Episode_Code_Uses_Folder_Season()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCode("The Vietnam War 2017 E05 Deja Vu.mkv", 3);
+        Assert.Equal("s03e05", code);
+    }
+
+    [Fact]
+    public void Episode_Code_Keeps_File_Season_When_Folder_Season_Unknown()
+    {
+        Assert.Equal("s02e03", TvNamingBuilder.TryParseEpisodeCode("Show.S02E03.mkv", null));
+        Assert.Equal("s01e01", TvNamingBuilder.TryParseEpisodeCode("The Vietnam War 2017 E01 Deja Vu.mkv", null));
+    }
+
+    [Fact]
+    public void Season_Number_Parsed_From_Show_Prefixed_Folder_Name()
+    {
+        Assert.Equal(4, TvNamingBuilder.TryParseSeasonNumber("Billions - Season 04"));
+    }
+
+    [Fact]
+    public void Episode_Code_For_Folder_Overrides_Wrong_File_Season()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCodeForFolder(
+            "Billions - s01e12 - Extreme Sandbox.mp4",
+            "Billions - Season 04");
+
+        Assert.Equal("s04e12", code);
+    }
+
+    [Fact]
+    public void Episode_Code_For_Folder_Uses_Path_When_Display_Name_Has_No_Season()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCodeForFolder(
+            "Billions - s01e01.mp4",
+            "Billions",
+            @"D:\Series\Billions\Season 04");
+
+        Assert.Equal("s04e01", code);
+    }
+
+    [Fact]
+    public void Episode_Code_For_Folder_Keeps_File_Season_When_Folder_Has_No_Season()
+    {
+        var code = TvNamingBuilder.TryParseEpisodeCodeForFolder("Show.S02E03.mkv", "Show extras");
+        Assert.Equal("s02e03", code);
+    }
+
+    [Fact]
+    public void Episode_Code_For_Folder_Null_When_File_Has_No_Episode_Marker()
+    {
+        Assert.Null(TvNamingBuilder.TryParseEpisodeCodeForFolder("Billions.mp4", "Billions - Season 04"));
+    }
+
+    [Fact]
     public void Episode_Name_Omits_Empty_Title()
     {
         var name = TvNamingBuilder.BuildEpisodeFileName("Breaking Bad", "s01e05", ".mkv", null);
